@@ -243,7 +243,8 @@ def install_wheel(wheel, work):
 
 def prepare_build_environment(site):
     backend_path = site / "_test_build_environment.pth"
-    backend_path.write_text(sysconfig.get_path("purelib") + "\n", encoding="utf-8")
+    backend_path.write_text(f"import sys; sys.path.insert(0, {sysconfig.get_path('purelib')!r})\n",
+                            encoding="utf-8")
     return backend_path
 
 
@@ -633,7 +634,12 @@ class PackagingTests(unittest.TestCase):
             target.write_bytes(content)
 
     def test_recorded_extra_wheel_runtime_is_rejected(self):
-        for name in ("xiaoheihe_tools-0.1.0.data/purelib/sitecustomize.py", "sitecustomize.py",
+        contents = wheel_contents(self.wheel)
+        record, = [name for name in contents if name.endswith(".dist-info/RECORD")]
+        prefix = record.removesuffix("RECORD")
+        other_layout = {prefix + "LICENSE", prefix + "THIRD_PARTY.md",
+                        prefix + "licenses/scripts/xhh_sdk/LICENSE", prefix + "licenses/THIRD_PARTY.md"} - contents.keys()
+        for name in (*sorted(other_layout), "xiaoheihe_tools-0.1.0.data/purelib/sitecustomize.py", "sitecustomize.py",
                      "extra.pth", "xiaoheihe_tools-0.1.0.dist-info/extra.py", "LICENSE",
                      "xiaoheihe_tools-0.1.0.dist-info/LICENSE.extra",
                      "xiaoheihe_tools-0.1.0.dist-info/licenses/extra/LICENSE",
@@ -700,10 +706,13 @@ class PackagingTests(unittest.TestCase):
                     verify_wheel(ROOT, wheel)
 
     def test_installed_external_runtime_is_rejected(self):
-        for name in ("sitecustomize.py", "extra.pth"):
+        for name in ("sitecustomize.py", "extra.pth", "LICENSE",
+                     "xiaoheihe_tools-0.1.0.dist-info/LICENSE.extra",
+                     "xiaoheihe_tools-0.1.0.dist-info/licenses/extra/LICENSE"):
             with self.subTest(member=name):
                 target = self.site / name
                 try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(b"# synthetic external runtime\n")
                     with self.assertRaisesRegex(AssertionError, "unexpected installed file: .*" + re.escape(name)):
                         verify_install(ROOT, self.installation)
