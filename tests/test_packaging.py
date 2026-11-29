@@ -241,6 +241,12 @@ def install_wheel(wheel, work):
     return Installation(folder, python, console, site, wheel, wheel, baseline, launcher, pip_version)
 
 
+def prepare_build_environment(site):
+    backend_path = site / "_test_build_environment.pth"
+    backend_path.write_text(sysconfig.get_path("purelib") + "\n", encoding="utf-8")
+    return backend_path
+
+
 def verify_install(root, installation):
     verify_wheel(root, installation.wheel)
     contents = wheel_contents(installation.wheel)
@@ -393,8 +399,102 @@ class PackagingTests(unittest.TestCase):
         self.assertGreater(verify_wheel(ROOT, self.wheel)["files"], 30)
         self.assertEqual(verify_install(ROOT, self.installation)["files"], len(source_manifest(ROOT)))
 
+    def test_license_locations_bytes_and_records_match_current_source(self):
+        contents = wheel_contents(self.wheel)
+        record, = [name for name in contents if name.endswith(".dist-info/RECORD")]
+        prefix = record.removesuffix("RECORD")
+        licenses = {name for name in contents if name.startswith(prefix)
+                    and name.endswith(("/LICENSE", "/THIRD_PARTY.md"))}
+        legacy = {prefix + "LICENSE", prefix + "THIRD_PARTY.md"}
+        current = {prefix + "licenses/scripts/xhh_sdk/LICENSE", prefix + "licenses/THIRD_PARTY.md"}
+        self.assertIn(licenses, (legacy, current))
+        for name in licenses | {PACKAGE + "/xhh_sdk/LICENSE"}:
+            with self.subTest(member=name):
+                source = ROOT / ("THIRD_PARTY.md" if name.endswith("/THIRD_PARTY.md") else "scripts/xhh_sdk/LICENSE")
+                self.assertEqual(contents[name], source.read_bytes())
+                self.assertEqual((self.site / name).read_bytes(), source.read_bytes())
+        verify_record(contents, record, label="wheel")
+        verify_install(ROOT, self.installation)
+
+    def test_altered_and_unrecorded_license_payloads_are_rejected(self):
+        contents = wheel_contents(self.wheel)
+        record, = [name for name in contents if name.endswith(".dist-info/RECORD")]
+        names = [name for name in contents if name.endswith(("/LICENSE", "/THIRD_PARTY.md"))]
+        for name in names:
+            for change in ("recorded_alteration", "unrecorded", "missing"):
+                with self.subTest(member=name, change=change):
+                    wheel = self.work / "invalid-license.whl"
+                    if change == "recorded_alteration":
+                        write_recorded_wheel(self.wheel, wheel, {name: contents[name] + b"\nsynthetic altered license\n"})
+                        message = "wheel (bytes|metadata bytes|provenance bytes) differ"
+                    else:
+                        altered = dict(contents)
+                        if change == "unrecorded":
+                            buffer = io.StringIO()
+                            writer = csv.writer(buffer)
+                            writer.writerows(row for row in csv.reader(io.StringIO(contents[record].decode("utf-8")))
+                                             if row[0] != name)
+                            altered[record] = buffer.getvalue().encode("utf-8")
+                            message = "wheel RECORD file set"
+                        else:
+                            del altered[name]
+                            message = "wheel (file set|metadata file set)"
+                        with zipfile.ZipFile(wheel, "w") as archive:
+                            for member, content in altered.items():
+                                archive.writestr(member, content)
+                    with self.assertRaisesRegex(AssertionError, message):
+                        verify_wheel(ROOT, wheel)
+
+    def test_installed_altered_and_unrecorded_licenses_are_rejected(self):
+        record, = self.site.glob(PACKAGE + "-*.dist-info/RECORD")
+        original_record = record.read_bytes()
+        names = [name for name in wheel_contents(self.wheel) if name.endswith(("/LICENSE", "/THIRD_PARTY.md"))]
+        for name in names:
+            target = self.site / name
+            original = target.read_bytes()
+            for change in ("recorded_alteration", "unrecorded"):
+                with self.subTest(member=name, change=change):
+                    try:
+                        rows = list(csv.reader(io.StringIO(original_record.decode("utf-8"))))
+                        if change == "recorded_alteration":
+                            content = original + b"\nsynthetic altered license\n"
+                            target.write_bytes(content)
+                            digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode("ascii")
+                            rows = [(member, "sha256=" + digest, str(len(content))) if member == name
+                                    else (member, hash_value, size) for member, hash_value, size in rows]
+                            message = "installed bytes differ"
+                        else:
+                            rows = [row for row in rows if row[0] != name]
+                            message = "installed RECORD file set"
+                        buffer = io.StringIO()
+                        csv.writer(buffer).writerows(rows)
+                        record.write_bytes(buffer.getvalue().encode("utf-8"))
+                        with self.assertRaisesRegex(AssertionError, message):
+                            verify_install(ROOT, self.installation)
+                    finally:
+                        target.write_bytes(original)
+                        record.write_bytes(original_record)
+
     def test_installed_console_and_isolated_direct_entry_are_equivalent(self):
         equivalent_smoke(ROOT, self.console, self.site, self.work)
+
+    def test_offline_build_uses_prepared_backend_before_seeded_packages(self):
+        work = self.work / "seeded backend"
+        work.mkdir()
+        installation = install_wheel(self.wheel, work)
+        seeded = installation.site / "setuptools"
+        seeded.mkdir(exist_ok=True)
+        (seeded / "__init__.py").write_text(
+            "raise RuntimeError('seeded backend shadowed prepared dependencies')\n", encoding="utf-8")
+        backend_path = prepare_build_environment(installation.site)
+        try:
+            located = checked([installation.python, "-I", "-B", "-c",
+                               "import setuptools; print(setuptools.__file__)"], cwd=work).strip()
+            import setuptools
+            self.assertTrue(Path(located).samefile(setuptools.__file__))
+        finally:
+            backend_path.unlink()
+        self.assertFalse(backend_path.exists())
 
     def test_sdist_can_build_and_install_offline(self):
         source = self.work / "sdist source"
@@ -419,8 +519,7 @@ class PackagingTests(unittest.TestCase):
         install.mkdir()
         installation = install_wheel(wheel, install)
         python, console, site = installation.python, installation.console, installation.site
-        backend_path = site / "_test_build_environment.pth"
-        backend_path.write_text(sysconfig.get_path("purelib") + "\n", encoding="utf-8")
+        backend_path = prepare_build_environment(site)
         checked([python, "-I", "-B", "-m", "pip", "install", "--no-index", "--no-build-isolation",
                  "--no-deps", "--no-compile", "--force-reinstall", hashed_artifact_url(self.sdist)], cwd=install)
         backend_path.unlink()
@@ -433,8 +532,7 @@ class PackagingTests(unittest.TestCase):
         work.mkdir()
         installation = install_wheel(self.wheel, work)
         python, console, site = installation.python, installation.console, installation.site
-        backend_path = site / "_test_build_environment.pth"
-        backend_path.write_text(sysconfig.get_path("purelib") + "\n", encoding="utf-8")
+        backend_path = prepare_build_environment(site)
         # Exercise a valid alias spelling even on hosts without Windows short paths.
         source = self.work / "build source" / ".." / "build source"
         checked([python, "-I", "-B", "-m", "pip", "install", "--no-index", "--no-build-isolation", "--no-deps",
@@ -536,7 +634,10 @@ class PackagingTests(unittest.TestCase):
 
     def test_recorded_extra_wheel_runtime_is_rejected(self):
         for name in ("xiaoheihe_tools-0.1.0.data/purelib/sitecustomize.py", "sitecustomize.py",
-                     "extra.pth", "xiaoheihe_tools-0.1.0.dist-info/extra.py"):
+                     "extra.pth", "xiaoheihe_tools-0.1.0.dist-info/extra.py", "LICENSE",
+                     "xiaoheihe_tools-0.1.0.dist-info/LICENSE.extra",
+                     "xiaoheihe_tools-0.1.0.dist-info/licenses/extra/LICENSE",
+                     "xiaoheihe_tools-0.1.0.data/purelib/LICENSE"):
             with self.subTest(member=name):
                 wheel = self.work / "runtime-injection.whl"
                 write_recorded_wheel(self.wheel, wheel, {name: b"# synthetic runtime injection\n"})
