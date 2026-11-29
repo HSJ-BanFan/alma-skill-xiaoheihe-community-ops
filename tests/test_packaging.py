@@ -497,6 +497,37 @@ class PackagingTests(unittest.TestCase):
             backend_path.unlink()
         self.assertFalse(backend_path.exists())
 
+    def test_prepared_backend_preserves_seeded_installer_and_launcher(self):
+        work = self.work / "seeded installer"
+        work.mkdir()
+        installation = install_wheel(self.wheel, work)
+        probe = (
+            "import json, pip, sys; from pip._internal.operations.install.wheel import PipScriptMaker; "
+            "from pip._vendor.distlib.scripts import SCRIPT_TEMPLATE; "
+            "maker=PipScriptMaker(None, sys.argv[1]); maker.variants={''}; "
+            "maker.make('xhh = xiaoheihe_tools.xhh:console_main'); "
+            "print(json.dumps({'pip_file':pip.__file__, 'version':pip.__version__, "
+            "'template':SCRIPT_TEMPLATE, 'paths':sys.path}))")
+
+        def capture(name):
+            output = work / name
+            output.mkdir()
+            details = json.loads(checked([installation.python, "-I", "-B", "-c", probe, output], cwd=work))
+            return details, (output / installation.console.name).read_bytes()
+
+        before, launcher = capture("before")
+        backend_path = prepare_build_environment(installation.site)
+        try:
+            after, rebuilt = capture("after")
+            self.assertEqual(after["pip_file"], before["pip_file"])
+            self.assertEqual(after["version"], before["version"])
+            self.assertEqual(after["template"], before["template"])
+            self.assertEqual(rebuilt, launcher)
+            self.assertNotIn(sysconfig.get_path("purelib"), after["paths"])
+        finally:
+            backend_path.unlink()
+        verify_install(ROOT, installation)
+
     def test_sdist_can_build_and_install_offline(self):
         source = self.work / "sdist source"
         source.mkdir()
