@@ -243,8 +243,27 @@ def install_wheel(wheel, work):
 
 def prepare_build_environment(site):
     backend_path = site / "_test_build_environment.pth"
-    backend_path.write_text(f"import sys; sys.path.insert(0, {sysconfig.get_path('purelib')!r})\n",
-                            encoding="utf-8")
+    bootstrap = f"""
+from importlib.machinery import PathFinder
+from importlib.metadata import DistributionFinder, MetadataPathFinder
+
+class PreparedBackendFinder:
+    packages = {{'setuptools', '_distutils_hack', 'pkg_resources', 'wheel', 'packaging'}}
+    distributions = {{'setuptools', 'wheel', 'packaging'}}
+    prepared = {sysconfig.get_path('purelib')!r}
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in self.packages:
+            return PathFinder.find_spec(fullname, [self.prepared])
+
+    def find_distributions(self, context):
+        prepared_context = DistributionFinder.Context(name=context.name, path=[self.prepared])
+        return (distribution for distribution in MetadataPathFinder.find_distributions(prepared_context)
+                if distribution.metadata['Name'].lower() in self.distributions)
+
+sys.meta_path.insert(0, PreparedBackendFinder())
+"""
+    backend_path.write_text(f"import sys; exec({bootstrap!r}, {{'sys': sys}})\n", encoding="utf-8")
     return backend_path
 
 
