@@ -187,13 +187,36 @@ def verify_wheel(root, wheel):
 
 
 def environment_manifest(folder):
+    folder = Path(folder)
     result = {}
-    for path in folder.rglob("*"):
-        name = path.relative_to(folder).as_posix()
-        if path.is_symlink():
-            result[name] = ("symlink", os.readlink(path))
-        elif path.is_file():
-            result[name] = ("file", path.read_bytes())
+    try:
+        root_mode = folder.stat().st_mode
+    except FileNotFoundError:
+        return result
+    if not stat.S_ISDIR(root_mode):
+        return result
+    root = os.path.normcase(str(folder.resolve(strict=True)))
+    directories = [(os.fspath(folder), "", (root,))]
+    while directories:
+        directory, prefix, ancestors = directories.pop()
+        # Propagate scan/stat/read errors: a partial map cannot prove cleanliness.
+        with os.scandir(directory) as entries:
+            children = []
+            for entry in entries:
+                name = prefix + entry.name
+                metadata = entry.stat(follow_symlinks=False)
+                if stat.S_ISLNK(metadata.st_mode):
+                    result[name] = ("symlink", os.readlink(entry.path))
+                elif stat.S_ISREG(metadata.st_mode):
+                    result[name] = ("file", Path(entry.path).read_bytes())
+                if entry.is_dir(follow_symlinks=False):
+                    target = os.path.normcase(os.path.join(ancestors[-1], entry.name))
+                    if getattr(metadata, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+                        target = os.path.normcase(str(Path(entry.path).resolve(strict=True)))
+                    if target in ancestors:
+                        raise OSError("cyclic directory traversal in environment manifest")
+                    children.append((entry.path, name + "/", ancestors + (target,)))
+        directories.extend(reversed(children))
     return result
 
 
