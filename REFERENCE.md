@@ -206,7 +206,42 @@ Markdown 只用于 `article`。它保留作者写出的 `h1`-`h6` 层级，转�
 
 `interaction_projection_complete=false` 表示回执已提交，但派生互动记录尚未完成。`returned` 回执仍保留并可重放，`interaction status`、`interaction history` 或相同操作的重放会尝试本地恢复，不发送 POST。旧日志的指纹不能还原未知目标；仅当当前完整请求匹配旧指纹时才绑定已知上下文，继续遵守原来的关闭或回执重放状态。
 
-SDK 返回已识别的 Web 发帖失败时，`write_uncertain` 的 `error.diagnostic` 使用闭合代码、固定路径、状态和消息。该诊断不改变未知发送状态，也不允许重新发送；保留原操作 ID，并核对平台结果。
+### Web/App 发布能力与诊断
+
+证据说明更新于 **2026-12-02**。`VERIFIED offline` 表示离线合成测试验证了指定合同；`VERIFIED historically` 表示历史验收记录证明了指定操作；`REFUSED` 只表示记录范围内的请求被拒绝；`UNVERIFIED` 表示该范围没有验收证明。这些标签描述带日期和范围的证据，不承诺平台永久支持。
+
+历史线上证据来自 [Issue #12](https://github.com/HSJ-BanFan/alma-skill-xiaoheihe-community-ops/issues/12)、[PR #13](https://github.com/HSJ-BanFan/alma-skill-xiaoheihe-community-ops/pull/13) 和[2026-11-16 编辑器观察](references/formatting.md#按日期观察)。本次离线验证没有登录、发帖或执行其他线上写入。
+
+| 操作与证据范围 | Web | App |
+| --- | --- | --- |
+| 本地载荷准备、请求与回执适配合同（2026-12-02 合成测试） | VERIFIED offline | VERIFIED offline，旧适配合同 |
+| 身份、通用发布限制与创作者选项读取（#12 的历史验收范围） | VERIFIED historically | UNVERIFIED，仅限本表证据范围 |
+| 图片上传与 CDN 字节读回（#12 / #13 的历史验收范围） | VERIFIED historically | UNVERIFIED，仅限本表证据范围 |
+| 新建草稿保存（2026-11-16 SDK 与官方 Creator 样本） | REFUSED，无确认回执 | UNVERIFIED |
+| 补齐 `_rnd` 后的混合公开帖子（#12 / #13 记录） | REFUSED，无确认回执 | UNVERIFIED |
+| #12 待验收的原生表情专用、图片专用草稿 | UNVERIFIED | UNVERIFIED |
+| #12 自身目标上的原生表情/图片评论与原生表情回复 | UNVERIFIED | UNVERIFIED |
+| 上述内容的顺序认证读回、匿名可见性与客户端原生图标渲染 | UNVERIFIED | UNVERIFIED |
+
+历史身份核验、通用限制读取和上传成功不证明发帖生效或创作者计划资格。CLI、帮助、`doctor --offline` 或 `preview-post` 成功也不证明线上投递。App 发帖没有上述范围的线上验收证明，不能作为已验证的备用发布通道；写入失败不会自动切换协议。
+
+遗漏既有 `_rnd` 的问题已由 PR #13 修复，后续 Web 请求仍记录 `failed / 发布功能暂不可用`。**剩余拒绝的根因未定**：尚未证明必需请求字段缺口、账号级策略限制或全平台策略限制。错误文本不足以选择这些原因；公开客户端中的 `16:` 签名分支、nonce 形状或 Origin 差异也不是已证实的修复依据。
+
+SDK 仅为 Web POST `/bbs/app/api/link/post` 的以下精确条件提供 `error.diagnostic`。代码、路径、状态和消息均为固定闭合值：
+
+| 精确平台响应 | 既有诊断码 | 可表达的结论 |
+| --- | --- | --- |
+| `status="failed"` 且字符串 `msg="缺失参数"` | `web_post_missing_parameter` | 平台报告缺少参数，具体参数未知 |
+| `status="failed"` 且字符串 `msg="发布功能暂不可用"` | `web_post_publishing_unavailable` | 该次发布请求被拒绝为不可用；不证明账号风控或全平台停用 |
+| 其他状态、消息形状、未知上游文本或任意异常 | 不附加上述诊断 | 保持 `write_uncertain` 的非泄漏输出，不回显或持久化未知文本 |
+
+记录中的拒绝仍为 `write_uncertain`，保留原操作 ID、空回执和 `retry_allowed=false`。reservation 保持关闭，不能更换 ID 重发来绕过未知结果。互动日志仅保存元数据，不保存正文、图片或诊断文本；诊断只在当次失败输出中存在，后续 `operation` 查询不返回诊断。
+
+有效回执与上述拒绝不同：Web 接受唯一有效的顶层或嵌套 `link_id`，忽略空的替代位置，拒绝无效或冲突 ID。`receipt_persistence_failed` 表示取得回执但未能落盘，输出保留该回执，旧 reservation 仍关闭；不能把它解释为平台拒绝或安全重发的证明。回执本身仍不证明正文一致、匿名可见或图标渲染。
+
+[Issue #17](https://github.com/HSJ-BanFan/alma-skill-xiaoheihe-community-ops/issues/17) 的因果定性目标仍未完成；#12 的公开混合帖子、原生表情、图片、评论、回复及读回、可见性、图标验收仍待完成。本说明只收口现有证据边界，不代表两个 issue 已完成。
+
+若需进一步比较客户端路径，必须另获明确授权：在同一选定 Web 账号上最多保存一次批准的合成纯文本普通草稿；仅当官方 Creator 返回有效回执且自身目标读回匹配后，才允许一次相同会话上下文的 SDK 草稿对照。授权需包括目标、操作 ID、脱敏证据和清理范围；只清理有确切回执及唯一标记的本次新建草稿。拒绝、未知结果、验证码、限流或会话失败即停止，不重试或切换账号；空回执不删除。官方成功而 SDK 拒绝只证明客户端路径存在差异，两者均拒绝仍不能区分账号与平台策略；草稿成功也不替代公开和表情验收。
 
 ## Agent 浏览工具
 
