@@ -424,6 +424,34 @@ class PackagingTests(unittest.TestCase):
         self.assertGreater(verify_wheel(ROOT, self.wheel)["files"], 30)
         self.assertEqual(verify_install(ROOT, self.installation)["files"], len(source_manifest(ROOT)))
 
+    def test_native_install_owns_runtime_when_same_version_exists_outside_venv(self):
+        from verify_credentials import install_native_wheel
+
+        with tempfile.TemporaryDirectory(prefix="xhh-native-install-") as temporary:
+            work = Path(temporary)
+            outside = work / "external site"
+            outside.mkdir()
+            shutil.copytree(self.site / PACKAGE, outside / PACKAGE)
+            metadata, = self.site.glob(PACKAGE + "-*.dist-info")
+            shutil.copytree(metadata, outside / metadata.name)
+            target = work / "target venv"
+            venv.EnvBuilder(with_pip=True).create(target)
+            binary = target / ("Scripts" if os.name == "nt" else "bin")
+            python = binary / ("python.exe" if os.name == "nt" else "python")
+            console = binary / ("xhh.exe" if os.name == "nt" else "xhh")
+            site = Path(checked([python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], cwd=work).strip())
+            (site / "external.pth").write_text(str(outside) + "\n", encoding="utf-8")
+            checked([python, "-I", "-c", "import importlib.metadata as m; assert m.version('xiaoheihe-tools') == '0.1.0'"], cwd=work)
+            self.assertFalse((site / PACKAGE).exists())
+            self.assertFalse(console.exists())
+            install_native_wheel(python, self.wheel, cwd=work, environment=offline_environment())
+            self.assertTrue(console.is_file(), "pip skipped installation because the external same-version distribution was visible")
+            self.assertEqual((site / PACKAGE / "xhh_sdk/credential_store.py").read_bytes(),
+                             (ROOT / "scripts/xhh_sdk/credential_store.py").read_bytes())
+            checked([python, "-I", "-c",
+                     "import pathlib,sysconfig,xiaoheihe_tools; assert pathlib.Path(xiaoheihe_tools.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())"], cwd=work)
+            self.assertIn("preview-post", checked([console, "--help"], cwd=work))
+
     def test_license_locations_bytes_and_records_match_current_source(self):
         contents = wheel_contents(self.wheel)
         record, = [name for name in contents if name.endswith(".dist-info/RECORD")]

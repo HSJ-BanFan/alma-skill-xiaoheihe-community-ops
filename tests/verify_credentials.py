@@ -21,12 +21,24 @@ RISK = "synthetic-only-risk-$()"
 DEVICE = "synthetic-中文-$()'\\\"" * 500
 
 
+def install_native_wheel(python, wheel, *, cwd, environment):
+    result = subprocess.run([str(python), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
+                             "--ignore-installed", str(wheel)],
+                            cwd=cwd, env=environment, capture_output=True, text=True,
+                            encoding="utf-8", timeout=120, shell=False)
+    assert result.returncode == 0, "native wheel installation failed"
+
+
 def probe(style, action, root):
     if style == "source":
         sys.path.insert(0, str(ROOT / "scripts"))
         from xhh_sdk.accounts import AccountStore
         from xhh_sdk.credential_store import SERVICE
     else:
+        import sysconfig
+        import xiaoheihe_tools
+        assert Path(xiaoheihe_tools.__file__).resolve().is_relative_to(
+            Path(sysconfig.get_path("purelib")).resolve()), "native probe imported external package"
         from xiaoheihe_tools.xhh_sdk.accounts import AccountStore
         from xiaoheihe_tools.xhh_sdk.credential_store import SERVICE
     store = AccountStore(root)
@@ -73,14 +85,17 @@ def main():
     parser.add_argument("--action", choices=("seed", "verify", "cleanup"))
     parser.add_argument("--root", type=Path)
     args = parser.parse_args()
+    stage = "arguments"
     try:
         if args.probe:
+            stage = f"{args.probe}-{args.action}"
             probe(args.probe, args.action, args.root)
             print(json.dumps({"ok": True}))
             return 0
         sys.path.insert(0, str(ROOT / "tests"))
         from test_packaging import build_distributions, verify_wheel
         with tempfile.TemporaryDirectory(prefix="xhh-native-credentials-") as temporary:
+            stage = "wheel-build"
             work = Path(temporary)
             build = work / "build"
             build.mkdir()
@@ -108,20 +123,25 @@ def main():
                 assert RISK not in result.stdout + result.stderr
                 return result
 
-            invoke([python, "-I", "-m", "pip", "install", "--no-index", "--no-deps", wheel])
+            stage = "native-wheel-install"
+            install_native_wheel(python, wheel, cwd=unrelated, environment=environment)
             root = work / "state with spaces"
             script = Path(__file__).resolve()
             source = [sys.executable, "-I", "-X", "utf8", ROOT / "scripts/xhh.py"]
             commands = [source, [console]]
             try:
+                stage = "source-seed"
                 invoke([sys.executable, "-I", "-X", "utf8", script, "--probe", "source",
                         "--action", "seed", "--root", root])
+                stage = "installed-read"
                 invoke([python, "-I", "-X", "utf8", script, "--probe", "installed",
                         "--action", "verify", "--root", root])
+                stage = "cli-status"
                 for command in commands:
                     status = json.loads(invoke([*command, "--data-dir", root,
                                                "account", "status", "fixture"]).stdout)
                     assert status["authenticated"] and status["session_valid"] == "not_checked"
+                stage = "concurrent-adds"
                 with ThreadPoolExecutor(max_workers=6) as pool:
                     futures = [pool.submit(invoke, [*commands[index % 2], "--data-dir", root,
                                                      "account", "add", f"concurrent-{index}"])
@@ -144,7 +164,7 @@ def main():
     except Exception as error:
         # Never copy a raw vault or subprocess exception into evidence logs.
         print(json.dumps({"ok": False, "os": sys.platform,
-                          "error": type(error).__name__, "native_vault": "failed"}))
+                          "error": type(error).__name__, "stage": stage, "native_vault": "failed"}))
         return 1
 
 
