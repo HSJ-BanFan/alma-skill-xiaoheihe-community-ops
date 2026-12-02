@@ -15,7 +15,15 @@
 | `--protocol app` | 当前调用使用用户提供的 App 签名器 |
 | `--data-dir DIR` | 管理账号和写回执目录，优先于 `XHH_DATA_DIR` |
 
-默认数据目录是 `~/.xiaoheihe-tools`。技能不搜索其他应用的数据目录。管理账号使用 Windows DPAPI；Linux 和 macOS 使用用户提供的配置文件或环境变量。
+默认数据目录是 `~/.xiaoheihe-tools`。技能不搜索其他应用的数据目录。管理账号使用当前操作系统用户的安全存储：Windows 保留内置 ctypes DPAPI；macOS 调用系统 `/usr/bin/security` Keychain，无必选第三方 Python 依赖；Linux 使用可选 Keyring 的 SecretService 后端。
+
+Linux 在本仓库安装 `.[credentials]`，或为 standalone Python 解释器安装 `keyring>=25,<26`。必须在同一用户 D-Bus 会话中运行已解锁的 SecretService（例如 GNOME Keyring）。无 X11/Wayland 的 headless 会话也可使用，但仍需自行建立 D-Bus 会话并解锁服务。工具不会交互解锁、创建集合、选择 plugin chain、plaintext、fail 或 null 后端；不支持 `KEYRING_PROPERTY_*` 覆盖。设置 `PYTHON_KEYRING_BACKEND` 时仅接受 `keyring.backends.SecretService.Keyring`。
+
+macOS 必须能访问已解锁的默认 Keychain；Linux 缺少依赖、用户会话或服务，以及系统存储锁定、写入失败时，均返回失败和解锁/安装指导。需要其他来源时，调用方明确选择 `--env` 或 `--config`；POSIX 配置必须是用户拥有的普通文件、权限恰为 `0600`，符号链接被拒绝。工具不会因失败自动使用环境中的凭据或在默认数据目录写明文凭据。
+
+Windows 的 `accounts.json` 布局不变。POSIX 将完整账号文档写入系统安全存储，以规范化数据目录的 SHA-256 为命名空间；本地只保存 `0700` 目录和 `0600` 锁文件，跨进程更新串行执行。POSIX 不会自动导入其他操作系统的 `accounts.json`，应选择原操作系统或独立数据目录。同一目录、别名、协议会话和修订号语义适用于 installed `xhh` 与 standalone 入口。`account status` 的 `storage` 为 `windows-dpapi`、`macos-keychain` 或 `linux-secretservice`，不代表在线会话已经核验。
+
+Keychain 将大文档拆成不可变分块，在所有分块读回一致后发布摘要 manifest；每个交互命令小于系统 4096 字节上限，凭据通过 stdin 输入而非进程参数。manifest 发布结果不确定时保留加密分块，下一次读取按已发布 manifest 校验；不会清除或重置账号。系统拒绝清理或进程中断可能留下加密旧分块，当前没有自动垃圾回收。SecretService 的写入也要求读回一致；失败后应重新读取状态再重试。
 
 复用旧账号库时，在全局参数中明确提供其所在 `--data-dir`，并在该目录运行 `account list`、`account status <alias> --online`。默认目录中的状态不代表其他目录的登录状态。目录选择和在线核验成功后，后续读取、回复与回执查询使用同一目录和账号。
 
@@ -51,7 +59,7 @@ python -I -X utf8 "<skill>/scripts/xhh.py" account status <alias> --online
 
 ### 短信登录手机号记录
 
-短信验证码登录成功、候选会话的在线 UID 核验通过后，账号库将手机号与该 UID 的登录记录一并保存。完整手机号保存在 Windows DPAPI 加密账号记录内；账号输出显示掩码。记录表示该号码曾在记录时间完成登录，不表示平台当前绑定手机号已经重新核验。
+短信验证码登录成功、候选会话的在线 UID 核验通过后，账号库将手机号与该 UID 的登录记录一并保存。完整手机号保存在系统安全存储的账号记录内；账号输出显示掩码。记录表示该号码曾在记录时间完成登录，不表示平台当前绑定手机号已经重新核验。
 
 ```console
 python -I -X utf8 "<skill>/scripts/xhh.py" account list

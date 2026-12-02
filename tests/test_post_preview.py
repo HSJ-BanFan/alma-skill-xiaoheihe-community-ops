@@ -86,6 +86,7 @@ class PostPreviewTest(unittest.TestCase):
         self.config = self.folder / "fixture.json"
         self.config.write_text(json.dumps({"pkey": "fixture-secret-only", "heybox_id": "101",
                                            "protocol_mode": "web"}))
+        self.config.chmod(0o600)
         self.fixture = PostFixture()
 
     def tearDown(self):

@@ -27,6 +27,7 @@ class LoginPhoneTests(unittest.TestCase):
         self.context = contextlib.ExitStack()
         self.addCleanup(self.context.close)
         self.root = Path(self.context.enter_context(tempfile.TemporaryDirectory()))
+        self.context.enter_context(patch.object(accounts, "_store_backend", return_value=None))
         self.context.enter_context(patch.object(
             accounts, "_dpapi", side_effect=lambda value, decrypt=False: value))
         self.context.enter_context(patch.object(accounts, "_restrict_directory", return_value=None))

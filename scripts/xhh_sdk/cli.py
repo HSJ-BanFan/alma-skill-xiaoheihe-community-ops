@@ -370,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="override the protocol for this invocation only")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_account = sub.add_parser("account", help="manage isolated Windows DPAPI accounts")
+    p_account = sub.add_parser("account", help="manage isolated system-vault accounts")
     actions = p_account.add_subparsers(dest="account_action", required=True)
     actions.add_parser("list", help="list aliases, without network or secret output")
     p_add = actions.add_parser("add", help="create an alias without credentials")

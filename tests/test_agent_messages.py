@@ -102,6 +102,7 @@ class AgentMessageTests(unittest.TestCase):
         self.data = self.folder / "data"
         self.config = self.folder / "fixture.json"
         self.config.write_text(json.dumps({"pkey": "fixture-secret-only", "heybox_id": "101", "protocol_mode": "web"}), encoding="utf-8")
+        self.config.chmod(0o600)
         self.platform = MessagePlatform()
         self.platform.posts["501"] = {"id": "501", "userid": "101",
                                       "text": "fixture root", "is_full_text": 1}
@@ -127,6 +128,7 @@ class AgentMessageTests(unittest.TestCase):
     def use_app_config(self):
         self.config.write_text(json.dumps({"pkey": "fixture-secret-only", "heybox_id": "101",
                                            "protocol_mode": "app"}), encoding="utf-8")
+        self.config.chmod(0o600)
 
     def signed_send(self, prepared, records, operation="fixture-message"):
         def signed(transport, route, *, query=None, payload=None, extra_cookies=None):

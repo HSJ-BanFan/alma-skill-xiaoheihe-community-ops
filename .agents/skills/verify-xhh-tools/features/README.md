@@ -10,6 +10,7 @@
 | 互动事实与操作回执 | `interaction status/history/sync` 的既有 fixture 测试 | [Corpus 与互动事实库](corpus-and-interaction-store.md) | `tests/test_interaction_metadata.py`、`tests/test_interaction_history.py`、`tests/test_interaction_cli.py` |
 | 原生表情查询与本地消息准备 | `emojis list/search/get`、`compose` | [表情与 compose](emojis-and-compose.md) | `tests/test_emoji_catalog.py`、`tests/test_agent_schemas.py`、`tests/test_agent_messages.py` |
 | 文档链接与隔离便携性 | `tests/verify_skill_docs.py`、`tests/verify_portable.py` | [表情与 compose](emojis-and-compose.md) | `tests/test_skill_docs.py` |
+| 跨系统管理账号、存储失败与原生验收 | `account add/list/status`、显式 `--env`/`--config` | [管理凭据](managed-credentials.md) | `tests/test_credentials.py`、`tests/verify_credentials.py` |
 
 具体参数与源码符号见各验证页。`describe` 是紧凑的部分命令索引，`describe --command <name>` 展开已收录入口的 schema。Corpus 和 Doctor 的参数直接核对 parser 与 `--help`，不假定所有命令都出现在 describe 中。
 

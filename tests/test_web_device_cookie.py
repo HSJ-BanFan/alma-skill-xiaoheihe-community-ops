@@ -78,6 +78,7 @@ class WebDeviceCookieTests(unittest.TestCase):
                 "protocol_mode": "web",
                 "risk_token": "fixture-device-only",
             }), encoding="utf-8")
+            config.chmod(0o600)
             output = io.StringIO()
 
             def factory(runtime_config):

@@ -225,10 +225,12 @@ class InteractionCLITest(unittest.TestCase):
         original = json.loads(self.config.read_text())
         for field, value in (("heybox_id", "102"), ("protocol_mode", "app")):
             self.config.write_text(json.dumps({**original, field: value}))
+            self.config.chmod(0o600)
             before = len(self.fixture.calls)
             self.assertEqual(self.run_cli("interaction", "sync", "501", "--resume", token)[0], 1)
             self.assertEqual(len(self.fixture.calls), before)
         self.config.write_text(json.dumps(original))
+        self.config.chmod(0o600)
 
     def test_sync_resume_rejects_forged_unknown_and_foreign_roots_before_http(self):
         self.fixture_for_interactions()
@@ -482,6 +484,7 @@ class InteractionCLITest(unittest.TestCase):
         isolated = self.folder / "copied skill"
         shutil.copytree(ROOT / "scripts", isolated / "scripts", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         self.config.write_text(json.dumps({"pkey": "fixture-secret-only", "heybox_id": "101", "protocol_mode": "web", "api_base": "https://127.0.0.1:1"}))
+        self.config.chmod(0o600)
         environment = {key: value for key, value in os.environ.items() if not key.startswith("XHH_") and key != "PYTHONPATH"}
         result = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", str(isolated / "scripts/xhh.py"),
             "--config", str(self.config), "--data-dir", str(self.folder / "data"), "interaction", "history", "501"],

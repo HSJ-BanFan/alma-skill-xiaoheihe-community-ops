@@ -21,6 +21,8 @@ xhh preview-post post.json
 
 核心安装的必选运行依赖为空。需要 Markdown 转换时安装 `.[formatting]`，图像处理安装 `.[media]`，例如 `uv tool install '.[formatting,media]'` 或 `python -m pip install -e '.[formatting,media]'`。浏览器登录所需 Playwright 仍按 [认证参考](REFERENCE.md) 单独配置。
 
+管理账号使用 Windows DPAPI、macOS 系统 Keychain 或 Linux 的可选 SecretService。Linux 在本仓库安装 `.[credentials]`，并在用户 D-Bus 会话中运行已解锁服务；standalone 入口为其 Python 解释器安装 `keyring>=25,<26`。系统存储不可用时返回明确指导，调用方可显式选 `--env` 或权限 `0600` 的 `--config`。后端、headless 会话和失败恢复说明见 [账号和运行环境](REFERENCE.md#账号和运行环境)。
+
 安装入口与下列零安装入口共用实现，帮助中的命令名统一为 `xhh`。两种入口均可从无关工作目录调用；零安装方式将脚本路径替换为技能内的绝对路径。安装 Python 包不会自动把技能文档注册到宿主。
 
 ```console

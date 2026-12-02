@@ -69,6 +69,9 @@ class AccountSessionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
+        backend = patch.object(accounts, "_store_backend", return_value=None)
+        backend.start()
+        self.addCleanup(backend.stop)
         self.dpapi = patch.object(accounts, "_dpapi",
                                   side_effect=lambda value, decrypt=False: value)
         self.restrict = patch.object(accounts, "_restrict_directory", return_value=None)
@@ -1723,6 +1726,7 @@ class StopAndSnapshotProjectionTests(unittest.TestCase):
             "heybox_id": "101",
             "protocol_mode": "web",
         }), encoding="utf-8")
+        config.chmod(0o600)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = xhh.main(

@@ -398,7 +398,12 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(metadata["Requires-Python"], ">=3.10")
             dependencies = metadata.get_all("Requires-Dist", [])
             self.assertTrue(all("extra ==" in item for item in dependencies), dependencies)
-            self.assertEqual(set(metadata.get_all("Provides-Extra")), {"formatting", "media", "test"})
+            self.assertEqual(set(metadata.get_all("Provides-Extra")), {"credentials", "formatting", "media", "test"})
+            for platform in ("linux", "darwin", "win32"):
+                actual = {item.name: str(item.specifier) for item in map(Requirement, dependencies)
+                          if item.marker.evaluate({"extra": "credentials", "sys_platform": platform})}
+                self.assertEqual(actual, {"keyring": str(Requirement("keyring>=25,<26").specifier)}
+                                 if platform == "linux" else {})
             for extra in ("formatting", "media", "test"):
                 actual = set()
                 for value in dependencies:
