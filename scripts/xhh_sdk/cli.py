@@ -138,18 +138,7 @@ def _mask_identity(identity: str) -> str:
     return "***" + identity[-2:] if len(identity) > 4 else "*" * len(identity)
 
 
-def _identity_matches(data: dict, expected: str) -> bool:
-    if not isinstance(data, dict):
-        return False
-    identities = set()
-    for container in (data, data.get("user"), data.get("account_detail"), data.get("profile")):
-        if not isinstance(container, dict):
-            continue
-        for key in ("heybox_id", "userid", "user_id", "id"):
-            value = container.get(key)
-            if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value).isdigit():
-                identities.add(str(value))
-    return identities == {expected}
+from .identity import identity_matches as _identity_matches
 
 
 def _manage_account(args) -> int:

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .exceptions import XhhConfigError
+from .web_context import WebSessionContext
 
 DEFAULT_API_BASE = "https://api.xiaoheihe.cn"
 DEFAULT_WEB_ORIGIN = "https://www.xiaoheihe.cn"
@@ -26,7 +27,7 @@ DEFAULT_DEVICE = "25102RKBEC"
 class XhhConfig:
     """Everything the client needs to sign and send requests."""
 
-    pkey: str
+    pkey: str = field(repr=False)
     heybox_id: str
     imei: str = DEFAULT_DEVICE
     device_info: str = DEFAULT_DEVICE
@@ -47,8 +48,11 @@ class XhhConfig:
     extra: dict = field(default_factory=dict)
     protocol_mode: str = "app"
     risk_token: str | None = field(default=None, repr=False)
+    web_context: WebSessionContext | None = field(default=None, repr=False)
 
     def validate(self) -> None:
+        if self.web_context is not None and not isinstance(self.web_context, WebSessionContext):
+            raise XhhConfigError("web_context must be a validated WebSessionContext")
         if self.protocol_mode not in ("app", "web"):
             raise XhhConfigError("protocol_mode must be app or web")
         for name, value in (("pkey", self.pkey), ("heybox_id", self.heybox_id),
@@ -78,6 +82,11 @@ class XhhConfig:
     def cookie_web(self) -> str:
         """Cookie for signed Web API calls and unsigned upload requests."""
         if self.protocol_mode == "web":
+            if self.web_context is not None:
+                cookie = (f"pkey={self.pkey}; user_pkey={self.pkey}; "
+                          f"heybox_id={self.heybox_id}; user_heybox_id={self.heybox_id};")
+                risk = self.web_context.risk_token
+                return cookie + (f" x_xhh_tokenid={risk};" if risk else "")
             cookie = f"user_pkey={self.pkey}; user_heybox_id={self.heybox_id};"
             return cookie + (f" x_xhh_tokenid={self.risk_token};" if self.risk_token else "")
         return f"pkey={self.pkey}; user_heybox_id={self.heybox_id};"
@@ -131,6 +140,8 @@ class XhhConfig:
                  if k in cls.__dataclass_fields__ and k != "extra"}
         unknown = {k: v for k, v in raw.items() if k not in cls.__dataclass_fields__}
         try:
+            if known.get("web_context") is not None:
+                known["web_context"] = WebSessionContext.from_dict(known["web_context"])
             config = cls(**known)
             config.extra.update(unknown)
             config.validate()
@@ -157,6 +168,8 @@ class XhhConfig:
         }
         if self.risk_token is not None:
             data["risk_token"] = self.risk_token
+        if self.web_context is not None:
+            data["web_context"] = self.web_context.to_dict()
         if os.name == "posix":
             name = None
             try:
