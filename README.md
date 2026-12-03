@@ -54,7 +54,7 @@ python -I -X utf8 scripts/xhh.py preview-post post.json
 
 实现顺序、行为测试和真实只读范围见 [浏览验证记录](docs/BROWSER_VERIFICATION.md)。没有把测试通过或 API 接受当作全量正文与公开效果证明。
 
-旧宿主账号库与发送台账不会自动导入。配置原来账号时显式指定其所在 `--data-dir`，或使用用户提供的配置文件。本工具已有的 `operations.sqlite3` 使用原子版本迁移，保留原 operations 表、状态和回执；未知历史目标不会根据哈希猜测。工具与旧宿主台账不共享发送锁。切换前结束旧宿主的在途写入任务，并对未知发送结果先在平台核对。
+旧宿主账号库与发送台账不会自动导入。先用 `xhh describe` 查看登录复用指引，再用 `xhh account list` 获取本次目录中的别名和已存协议。返回的 `data_dir` 可用于核对目录；复用原来账号时可在当前终端设置一次 `XHH_DATA_DIR`，或显式指定 `--data-dir`。用户提供的配置文件通过 `--config` 单独选择。详见 [账号和运行环境](REFERENCE.md#账号和运行环境)。本工具已有的 `operations.sqlite3` 使用原子版本迁移，保留原 operations 表、状态和回执；未知历史目标不会根据哈希猜测。工具与旧宿主台账不共享发送锁。切换前结束旧宿主的在途写入任务，并对未知发送结果先在平台核对。
 
 SDK 的 Python 源码和平台数据目录随技能提供，源码带有 `SNAPSHOT.json` 记录的下游补丁，许可与来源见 [THIRD_PARTY.md](THIRD_PARTY.md)。Web 使用内置 Python 签名器。App 签名器与 Java 是平台协议依赖，由用户显式配置。
 

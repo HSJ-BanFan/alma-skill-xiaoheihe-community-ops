@@ -100,8 +100,9 @@ class ManagedAccount:
             "Account has no stored App or Web session",
             code="session_missing",
             fix=(
-                f"run account login {self.alias} --method sms for App, or "
-                f"run account login {self.alias} --method creator for Web"
+                f"run account login {self.alias} --method sms --confirm for App, or "
+                f"run account login {self.alias} --method creator --confirm for Web; "
+                "use the same data directory and account login --help for required login inputs"
             ),
         )
 
@@ -129,6 +130,7 @@ def _missing_session(account, protocol):
         fix=(
             f"run account login {account.alias} --method "
             + ("sms" if protocol == "app" else "creator")
+            + " --confirm; use the same data directory and account login --help for required login inputs"
         ),
     )
 

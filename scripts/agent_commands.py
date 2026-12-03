@@ -325,6 +325,8 @@ def command_definitions():
 
 
 def describe(data_dir=None, *, command=None):
+    import xhh
+
     catalog = Catalog(data_dir=data_dir)
     commands = command_definitions()
     if command:
@@ -337,6 +339,22 @@ def describe(data_dir=None, *, command=None):
     return {"schema_version": 1, "name": "xiaoheihe-tools", "entrypoint_file": str(Path(__file__).with_name("xhh.py").resolve()),
             "runtime": {"python": ">=3.10", "core_dependencies": [], "media_dependency": "Pillow"},
             "catalog": catalog.info(), "commands": commands, "schema_lookup": "describe --command <name>",
+            "authentication": {
+                "discover_argv": ["account", "list"],
+                "status_argv": ["account", "status", "<alias from account list>"],
+                "data_dir": {"path": str(Path(data_dir or xhh.data_root()).absolute()),
+                             "precedence": ["--data-dir", "XHH_DATA_DIR", "~/.xiaoheihe-tools"],
+                             "sdk_default": "~/.xhh_sdk (SDK CLI only; pass --data-dir to share)",
+                             "scans_other_directories": False},
+                "selectors": ["--account <alias from account list>", "--config <private file>", "--env"],
+                "protocols": {"app": "Stored App session; requires an App signer and Java.",
+                              "web": "Stored Web session; built-in Python signer. Creator login saves a tool Web session."},
+                "session_valid": "not_checked",
+                "next": "List accounts in the chosen directory, select a returned alias and stored protocol. "
+                        "Use account status <alias> --online only when an online check is authorized. "
+                        "Set XHH_DATA_DIR once to reuse a known directory with xhh; --config/--env select credentials, not a data directory.",
+                "creator_browser_session": "Tool sessions do not sign in an existing Creator browser. "
+                                           "Open Creator and sign in there separately when browser use is needed."},
             "workflow": ["emojis search/get", "compose", "send with account and operation_id", "verify"],
             "semantics": {"native_emoji": "Official directory ID; post spans and comment/reply shortcodes are encoded by the tool.",
                           "image_sticker": "Caller-created PNG/JPEG/GIF imported locally; post image or comment attachment, not reply.",
