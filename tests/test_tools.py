@@ -92,6 +92,7 @@ class ToolsTest(unittest.TestCase):
         self.folder = Path(self.temp.name)
         self.config = self.folder / "fixture.json"
         self.config.write_text(json.dumps({"pkey": "fixture-secret-only", "heybox_id": "101", "protocol_mode": "web"}))
+        self.config.chmod(0o600)
         self.text = self.folder / "body.txt"
         self.text.write_text("这是调用方确定的正文。", encoding="utf-8")
         self.fixture = PlatformFixture()

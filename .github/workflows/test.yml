@@ -5,8 +5,9 @@ on:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python: ['3.10', '3.12']
     runs-on: ${{ matrix.os }}
     steps:
@@ -17,3 +18,37 @@ jobs:
       - run: python -m pip install -r requirements-test.txt -r requirements-formatting.txt
       - run: python -m unittest discover -s tests -v
       - run: python tests/verify_portable.py
+      - run: python tests/verify_skill_docs.py
+  native-credentials:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-test.txt -r requirements-formatting.txt
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring dbus-x11
+          python -m pip install '.[credentials]'
+          dbus-run-session -- sh -c 'printf "%s" "synthetic-ci-vault-only" | gnome-keyring-daemon --unlock; python -I -X utf8 tests/verify_credentials.py'
+      - if: runner.os == 'Windows'
+        run: python -I -X utf8 tests/verify_credentials.py
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          keychain="$RUNNER_TEMP/xhh-native.keychain-db"
+          original=$(security default-keychain -d user | sed -E 's/^[[:space:]]*"(.*)"[[:space:]]*$/\1/')
+          password=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::add-mask::$password"
+          trap 'security default-keychain -d user -s "$original"; security delete-keychain "$keychain"' EXIT
+          printf 'create-keychain -p %s "%s"\n' "$password" "$keychain" | security -i
+          printf 'unlock-keychain -p %s "%s"\n' "$password" "$keychain" | security -i
+          security default-keychain -d user -s "$keychain"
+          security list-keychains -d user -s "$keychain"
+          python -I -X utf8 tests/verify_credentials.py

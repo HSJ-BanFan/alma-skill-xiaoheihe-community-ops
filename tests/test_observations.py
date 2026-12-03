@@ -66,6 +66,7 @@ class ObservationTests(unittest.TestCase):
             folder = Path(temporary)
             config = folder / "fixture.json"
             config.write_text(json.dumps({"pkey": "fixture", "heybox_id": "101", "protocol_mode": "web"}))
+            config.chmod(0o600)
             def call(*args):
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):

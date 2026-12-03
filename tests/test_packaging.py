@@ -187,13 +187,36 @@ def verify_wheel(root, wheel):
 
 
 def environment_manifest(folder):
+    folder = Path(folder)
     result = {}
-    for path in folder.rglob("*"):
-        name = path.relative_to(folder).as_posix()
-        if path.is_symlink():
-            result[name] = ("symlink", os.readlink(path))
-        elif path.is_file():
-            result[name] = ("file", path.read_bytes())
+    try:
+        root_mode = folder.stat().st_mode
+    except FileNotFoundError:
+        return result
+    if not stat.S_ISDIR(root_mode):
+        return result
+    root = os.path.normcase(str(folder.resolve(strict=True)))
+    directories = [(os.fspath(folder), "", (root,))]
+    while directories:
+        directory, prefix, ancestors = directories.pop()
+        # Propagate scan/stat/read errors: a partial map cannot prove cleanliness.
+        with os.scandir(directory) as entries:
+            children = []
+            for entry in entries:
+                name = prefix + entry.name
+                metadata = entry.stat(follow_symlinks=False)
+                if stat.S_ISLNK(metadata.st_mode):
+                    result[name] = ("symlink", os.readlink(entry.path))
+                elif stat.S_ISREG(metadata.st_mode):
+                    result[name] = ("file", Path(entry.path).read_bytes())
+                if entry.is_dir(follow_symlinks=False):
+                    target = os.path.normcase(os.path.join(ancestors[-1], entry.name))
+                    if getattr(metadata, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+                        target = os.path.normcase(str(Path(entry.path).resolve(strict=True)))
+                    if target in ancestors:
+                        raise OSError("cyclic directory traversal in environment manifest")
+                    children.append((entry.path, name + "/", ancestors + (target,)))
+        directories.extend(reversed(children))
     return result
 
 
@@ -398,7 +421,12 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(metadata["Requires-Python"], ">=3.10")
             dependencies = metadata.get_all("Requires-Dist", [])
             self.assertTrue(all("extra ==" in item for item in dependencies), dependencies)
-            self.assertEqual(set(metadata.get_all("Provides-Extra")), {"formatting", "media", "test"})
+            self.assertEqual(set(metadata.get_all("Provides-Extra")), {"credentials", "formatting", "media", "test"})
+            for platform in ("linux", "darwin", "win32"):
+                actual = {item.name: str(item.specifier) for item in map(Requirement, dependencies)
+                          if item.marker.evaluate({"extra": "credentials", "sys_platform": platform})}
+                self.assertEqual(actual, {"keyring": str(Requirement("keyring>=25,<26").specifier)}
+                                 if platform == "linux" else {})
             for extra in ("formatting", "media", "test"):
                 actual = set()
                 for value in dependencies:
@@ -418,6 +446,34 @@ class PackagingTests(unittest.TestCase):
     def test_wheel_and_installed_file_bytes_match_current_source(self):
         self.assertGreater(verify_wheel(ROOT, self.wheel)["files"], 30)
         self.assertEqual(verify_install(ROOT, self.installation)["files"], len(source_manifest(ROOT)))
+
+    def test_native_install_owns_runtime_when_same_version_exists_outside_venv(self):
+        from verify_credentials import install_native_wheel
+
+        with tempfile.TemporaryDirectory(prefix="xhh-native-install-") as temporary:
+            work = Path(temporary)
+            outside = work / "external site"
+            outside.mkdir()
+            shutil.copytree(self.site / PACKAGE, outside / PACKAGE)
+            metadata, = self.site.glob(PACKAGE + "-*.dist-info")
+            shutil.copytree(metadata, outside / metadata.name)
+            target = work / "target venv"
+            venv.EnvBuilder(with_pip=True).create(target)
+            binary = target / ("Scripts" if os.name == "nt" else "bin")
+            python = binary / ("python.exe" if os.name == "nt" else "python")
+            console = binary / ("xhh.exe" if os.name == "nt" else "xhh")
+            site = Path(checked([python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], cwd=work).strip())
+            (site / "external.pth").write_text(str(outside) + "\n", encoding="utf-8")
+            checked([python, "-I", "-c", "import importlib.metadata as m; assert m.version('xiaoheihe-tools') == '0.1.0'"], cwd=work)
+            self.assertFalse((site / PACKAGE).exists())
+            self.assertFalse(console.exists())
+            install_native_wheel(python, self.wheel, cwd=work, environment=offline_environment())
+            self.assertTrue(console.is_file(), "pip skipped installation because the external same-version distribution was visible")
+            self.assertEqual((site / PACKAGE / "xhh_sdk/credential_store.py").read_bytes(),
+                             (ROOT / "scripts/xhh_sdk/credential_store.py").read_bytes())
+            checked([python, "-I", "-c",
+                     "import pathlib,sysconfig,xiaoheihe_tools; assert pathlib.Path(xiaoheihe_tools.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())"], cwd=work)
+            self.assertIn("preview-post", checked([console, "--help"], cwd=work))
 
     def test_license_locations_bytes_and_records_match_current_source(self):
         contents = wheel_contents(self.wheel)

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -109,11 +111,20 @@ class XhhConfig:
         """Build from a JSON file containing user-supplied credentials."""
         file = Path(path)
         try:
-            raw = json.loads(file.read_text(encoding="utf-8-sig"))
-        except OSError as exc:
-            raise XhhConfigError(f"config file unreadable: {file}") from exc
-        except ValueError as exc:
-            raise XhhConfigError(f"config file is not valid JSON: {file}") from exc
+            if os.name == "posix":
+                descriptor = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(descriptor, encoding="utf-8-sig") as stream:
+                    info = os.fstat(stream.fileno())
+                    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                            or stat.S_IMODE(info.st_mode) != 0o600):
+                        raise XhhConfigError("explicit --config requires a user-owned regular file with permission 0600")
+                    raw = json.load(stream)
+            else:
+                raw = json.loads(file.read_text(encoding="utf-8-sig"))
+        except OSError:
+            raise XhhConfigError("config file unreadable; use a private regular file") from None
+        except (ValueError, RecursionError):
+            raise XhhConfigError("config file is not valid JSON") from None
         if not isinstance(raw, dict):
             raise XhhConfigError("config file must contain a JSON object")
         known = {k: v for k, v in raw.items()
@@ -146,6 +157,24 @@ class XhhConfig:
         }
         if self.risk_token is not None:
             data["risk_token"] = self.risk_token
+        if os.name == "posix":
+            name = None
+            try:
+                if target.is_symlink():
+                    raise OSError()
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                                 delete=False) as stream:
+                    name = stream.name
+                    json.dump(data, stream, ensure_ascii=False, indent=2)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(name, target)
+            except OSError:
+                raise XhhConfigError("explicit --config could not be saved privately with permission 0600") from None
+            finally:
+                if name and os.path.exists(name):
+                    os.unlink(name)
+            return target
         target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         try:
             os.chmod(target, 0o600)

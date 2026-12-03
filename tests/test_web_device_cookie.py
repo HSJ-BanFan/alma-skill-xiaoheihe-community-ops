@@ -28,7 +28,8 @@ class WebDeviceCookieTests(unittest.TestCase):
         account = ManagedAccount(alias="fixture", identity="101", sessions={"web": "fixture-session-only"},
                                  config={"protocol_mode": "web"}, revision="fixture-revision",
                                  risk_token="fixture-device-only")
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("xhh_sdk.accounts._store_backend", return_value=None):
             store = AccountStore(Path(folder) / "unused")
             with patch.object(store, "get", return_value=account) as selected:
                 config = store.get_config("fixture")
@@ -78,6 +79,7 @@ class WebDeviceCookieTests(unittest.TestCase):
                 "protocol_mode": "web",
                 "risk_token": "fixture-device-only",
             }), encoding="utf-8")
+            config.chmod(0o600)
             output = io.StringIO()
 
             def factory(runtime_config):

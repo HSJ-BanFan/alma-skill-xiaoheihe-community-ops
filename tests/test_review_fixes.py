@@ -24,6 +24,7 @@ class ReviewFixTests(unittest.TestCase):
             root = Path(temporary)
             config = root / "fixture.json"
             config.write_text(json.dumps({"pkey": "fixture", "heybox_id": "101", "protocol_mode": "web"}))
+            config.chmod(0o600)
             store = Store(root)
             store.save("101", "first", "query-one", {"id": "1"}, {}, ["post", "1"])
             store.save("101", "second", "query-two", {"id": "2"}, {}, ["post", "2"])
@@ -47,6 +48,7 @@ class ReviewFixTests(unittest.TestCase):
             root = Path(temporary)
             config = root / "fixture.json"
             config.write_text(json.dumps({"pkey": "fixture", "heybox_id": "101", "protocol_mode": "web"}))
+            config.chmod(0o600)
             fixture = Fixture()
             def run(arguments):
                 output = io.StringIO()

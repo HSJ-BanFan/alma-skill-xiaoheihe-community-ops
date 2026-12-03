@@ -1,4 +1,4 @@
-"""Explicit account selection with current-user Windows DPAPI storage."""
+"""Explicit account selection with current-user system credential storage."""
 from __future__ import annotations
 
 import base64
@@ -18,6 +18,7 @@ import tempfile
 import uuid
 
 from .config import XhhConfig
+from .credential_store import store_backend as _store_backend, posix_lock
 from .secure_phone import normalize_phone
 from .exceptions import (
     XhhConfigError,
@@ -313,9 +314,25 @@ def _public(account, **extra):
 class AccountStore:
     def __init__(self, root: Path):
         self.root = Path(root).absolute()
+        if sys.platform != "win32":
+            if self.root.is_symlink():
+                raise XhhConfigError("Account store cannot use symbolic links")
+            self.root = self.root.resolve()
+        self.backend = _store_backend(self.root)
+
+    def _public(self, account, **extra):
+        return _public(account, storage=(self.backend.protection if self.backend
+                                        else "windows-dpapi"), **extra)
 
     @contextmanager
     def _locked(self):
+        if self.backend is not None:
+            try:
+                with posix_lock(self.root):
+                    yield
+            except OSError:
+                raise XhhConfigError("Account store lock unavailable") from None
+            return
         kernel = _windows()
         create = _function(kernel, "CreateMutexW", [C.c_void_p, W.BOOL, W.LPCWSTR], W.HANDLE)
         wait = _function(kernel, "WaitForSingleObject", [W.HANDLE, W.DWORD], W.DWORD)
@@ -345,10 +362,17 @@ class AccountStore:
 
     def _read(self):
         path = self.root / "accounts.json"
-        if not path.exists():
-            return {}
+        if self.backend is not None:
+            raw_document = self.backend.read()
+            if raw_document is None:
+                return {}
+        else:
+            if not path.exists():
+                return {}
+            raw_document = None
         try:
-            document = json.loads(path.read_bytes(), object_pairs_hook=_object)
+            document = json.loads(raw_document if self.backend is not None
+                                  else path.read_bytes(), object_pairs_hook=_object)
             if (not isinstance(document, dict)
                     or set(document) != {"schema_version", "accounts"}
                     or type(document["schema_version"]) is not int
@@ -357,10 +381,14 @@ class AccountStore:
                 raise ValueError()
             accounts = {}
             for key, sealed in document["accounts"].items():
-                if not isinstance(sealed, dict) or sealed.get("protection") != "windows-dpapi":
+                protection = self.backend.protection if self.backend else "windows-dpapi"
+                if not isinstance(sealed, dict) or set(sealed) != {"protection", "value"} or sealed.get("protection") != protection:
                     raise ValueError()
-                raw = _dpapi(base64.b64decode(sealed["value"], validate=True), decrypt=True)
-                value = json.loads(raw, object_pairs_hook=_object)
+                if self.backend is None:
+                    raw = _dpapi(base64.b64decode(sealed["value"], validate=True), decrypt=True)
+                    value = json.loads(raw, object_pairs_hook=_object)
+                else:
+                    value = sealed["value"]
                 if not isinstance(value, dict):
                     raise ValueError()
                 required = {"alias", "identity", "config", "revision"}
@@ -399,7 +427,7 @@ class AccountStore:
             return accounts
         except XhhIdentityUnboundError:
             raise
-        except (XhhConfigError, OSError, ValueError, TypeError, KeyError):
+        except (XhhConfigError, OSError, ValueError, TypeError, KeyError, RecursionError):
             raise XhhConfigError("Account store is corrupt or unreadable; it was not reset") from None
 
     def _write(self, accounts):
@@ -423,9 +451,13 @@ class AccountStore:
         version = 3 if any(item.verified_identity is not None or item.login_phones
                            for item in accounts.values()) else 2
         document = {"schema_version": version, "accounts": {key: {
-            "protection": "windows-dpapi",
-            "value": base64.b64encode(_dpapi(json.dumps(payload(item)).encode())).decode()}
+            "protection": self.backend.protection if self.backend else "windows-dpapi",
+            "value": (payload(item) if self.backend else
+                      base64.b64encode(_dpapi(json.dumps(payload(item)).encode())).decode())}
             for key, item in accounts.items()}}
+        if self.backend is not None:
+            self.backend.write(json.dumps(document, ensure_ascii=True))
+            return
         self.root.mkdir(parents=True, exist_ok=True)
         _restrict_directory(self.root)
         name = None
@@ -455,12 +487,12 @@ class AccountStore:
                                      revision=uuid.uuid4().hex)
             accounts[key] = account
             self._write(accounts)
-            return _public(account, changed=True)
+            return self._public(account, changed=True)
 
     def list(self) -> list[dict]:
         with self._locked():
             accounts = self._read()
-            return [_public(a, login_phone=self._login_phone(a, accounts))
+            return [self._public(a, login_phone=self._login_phone(a, accounts))
                     for _, a in sorted(accounts.items())]
 
     def _login_phone(self, account, accounts, *, phone=None, verified_identity=None):
@@ -503,7 +535,7 @@ class AccountStore:
             if verified_identity is not None:
                 if expected_revision is None or _identity(verified_identity) != account.identity:
                     raise XhhConfigError("Invalid status identity verification")
-            return _public(
+            return self._public(
                 account,
                 login_phone=self._login_phone(
                     account, accounts, phone=phone, verified_identity=verified_identity),
@@ -523,7 +555,7 @@ class AccountStore:
             change(account)
             account.revision = uuid.uuid4().hex
             self._write(accounts)
-            return _public(account, changed=True,
+            return self._public(account, changed=True,
                            login_phone=self._login_phone(account, accounts))
 
     def configure(self, alias: str, values: dict) -> dict:

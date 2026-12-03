@@ -512,6 +512,7 @@ raise SystemExit(code)
 ''', encoding="utf-8")
         config = self.folder / "fixture.json"
         config.write_text(encoded({"heybox_id": "101", "pkey": "fixture-secret-only", "protocol_mode": "web", "api_base": "https://127.0.0.1:1"}), encoding="utf-8")
+        config.chmod(0o600)
         body = self.folder / "body.txt"
         body.write_text(CLI_MARKERS[0], encoding="utf-8")
         unrelated = self.folder / "unrelated cwd"

@@ -133,6 +133,7 @@ class DiscussionRegressionTests(unittest.TestCase):
         self.config.write_text(json.dumps({
             "pkey": "fixture-secret-only", "heybox_id": "101", "protocol_mode": "web",
         }), encoding="utf-8")
+        self.config.chmod(0o600)
         self.text = self.folder / "reply.txt"
         self.text.write_text("fixture reply", encoding="utf-8")
         self.fixture = DiscussionFixture()

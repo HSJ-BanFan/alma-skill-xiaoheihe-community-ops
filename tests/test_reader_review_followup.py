@@ -815,6 +815,7 @@ class SnapshotAndStatusTests(unittest.TestCase):
                 "heybox_id": "101",
                 "protocol_mode": "app",
             }), encoding="utf-8")
+            config_path.chmod(0o600)
             store = Store(root)
             error = {
                 "code": "session_expired",
@@ -863,6 +864,7 @@ class SnapshotAndStatusTests(unittest.TestCase):
                 "heybox_id": "101",
                 "protocol_mode": "app",
             }), encoding="utf-8")
+            config_path.chmod(0o600)
             store = Store(root)
             arguments = xhh.parser().parse_args([
                 "comments", "123", "--snapshot", "blocked",
@@ -944,7 +946,8 @@ class SnapshotAndStatusTests(unittest.TestCase):
     def test_account_status_online_uses_web_only_default(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with patch.object(accounts, "_dpapi",
+            with patch.object(accounts, "_store_backend", return_value=None), \
+                    patch.object(accounts, "_dpapi",
                               side_effect=lambda value, decrypt=False: value), \
                     patch.object(accounts, "_restrict_directory",
                                  return_value=None), \
@@ -1036,6 +1039,7 @@ class ConfigurationBoundaryTests(unittest.TestCase):
                 "heybox_id": "101",
                 "protocol_mode": "app",
             }), encoding="utf-8")
+            config.chmod(0o600)
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 code = xhh.main([

@@ -22,6 +22,7 @@ class CacheRecoveryTests(unittest.TestCase):
     def run_cli(self, root, arguments, *, client=None):
         config = root / "fixture.json"
         config.write_text(json.dumps({"pkey": "fixture", "heybox_id": "101", "protocol_mode": "web"}))
+        config.chmod(0o600)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = xhh.main(["--config", str(config), "--data-dir", str(root), *arguments], client_factory=lambda cfg: client or PagedFixture())
@@ -77,6 +78,7 @@ class CacheRecoveryTests(unittest.TestCase):
             root = Path(temporary)
             config = root / "fixture.json"
             config.write_text(json.dumps({"pkey": "fixture", "heybox_id": "101", "protocol_mode": "web"}))
+            config.chmod(0o600)
             with patch("xhh.emit", side_effect=BrokenPipeError):
                 code = xhh.main(["--config", str(config), "--data-dir", str(root), "comments", "123", "--snapshot", "read"], client_factory=lambda cfg: PagedFixture())
             self.assertEqual(code, 1)
