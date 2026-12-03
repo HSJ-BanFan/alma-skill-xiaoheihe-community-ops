@@ -25,7 +25,18 @@ Windows 的 `accounts.json` 布局不变。POSIX 将完整账号文档写入系�
 
 Keychain 将大文档拆成不可变分块，在所有分块读回一致后发布摘要 manifest；每个交互命令小于系统 4096 字节上限，凭据通过 stdin 输入而非进程参数。manifest 发布结果不确定时保留加密分块，下一次读取按已发布 manifest 校验；不会清除或重置账号。系统拒绝清理或进程中断可能留下加密旧分块，当前没有自动垃圾回收。SecretService 的写入也要求读回一致；失败后应重新读取状态再重试。
 
-复用旧账号库时，在全局参数中明确提供其所在 `--data-dir`，并在该目录运行 `account list`、`account status <alias> --online`。默认目录中的状态不代表其他目录的登录状态。目录选择和在线核验成功后，后续读取、回复与回执查询使用同一目录和账号。
+复用保存的登录时，先运行 `describe`。`data.authentication` 给出账号发现命令、所选目录、目录优先级和协议边界。按 `discover_argv` 运行 `account list`，从返回的 `accounts[].alias` 选择账号，不必猜测 `main` 或 `alt`。`account list/status` 的 `data_dir` 是本次查询的目录，`sessions.app/web.present` 只表示本地保存了会话。`session_valid: "not_checked"` 不代表线上仍有效。获得在线核验授权后，才运行 `account status <alias> --online`。
+
+复用其他目录中的旧账号库时，指定已知的 `--data-dir`，或在当前终端设置一次 `XHH_DATA_DIR`，之后 installed `xhh` 和 standalone 入口均复用该目录。默认目录的空列表只说明本次目录没有账号，工具不会搜索其他应用或浏览器资料。`--config` 和 `--env` 选择凭据来源，不改变数据目录，也不自动导入管理账号。
+
+```powershell
+$env:XHH_DATA_DIR = "<known-account-directory>"
+xhh account list
+xhh account status <alias-from-list>
+xhh --account <alias-from-list> --protocol web account-info
+```
+
+最后一条是在线读取，只在获得授权且 `sessions.web.present` 为 true 时执行。全局 `--data-dir` 优先于 `XHH_DATA_DIR`。直接调用 SDK CLI 时，仍使用独立默认目录 `~/.xhh_sdk`，且不读取 `XHH_DATA_DIR`；通过同一显式 `--data-dir` 与技能入口共享账号库。后续读取、回复与回执查询保持同一目录和账号。
 
 账号与签名器管理复用随技能提供的 `xhh_sdk`，返回 SDK 自身的 JSON 或 CLI 帮助。Web 登录可以选择 Creator 页面、扫码或浏览器流程。App 阅读和写操作需要 App 会话；首次创建 App 会话时使用官方短信登录，之后命令直接复用已保存的会话。
 
@@ -41,6 +52,10 @@ python -I -X utf8 "<skill>/scripts/xhh.py" account --help
 `account status --online` 优先使用账号配置的协议；该协议没有保存的会话时，使用账号实际拥有的 App 或 Web 会话。Web-only 账号不需要伪造 App 配置。
 
 Creator 登录使用官方创作者页面，用户自行扫码或输入验证码。登录候选通过身份核对后才保存。凭据留在用户提供的配置或本地账号库，输出脱敏。
+
+保存的 App 和 Web 会话分别用于工具的对应协议。`account-info` 的 Web 读取使用 `/account/restore_login`，不会打开浏览器。Creator 登录创建并关闭一次性浏览器上下文，只将核验过的候选保存为工具 Web 会话，不保存浏览器资料。需要使用 Creator 页面时，在浏览器中打开官方页面并完成该浏览器自己的登录。工具会话的保存成功不能证明已有 Creator 浏览器登录，也不能证明两个浏览器上下文共享会话。
+
+缺少会话时，`app_session_missing`、`web_session_missing` 或 `session_missing` 的 `error.fix` 提供带 `--confirm` 的登录命令纲要；短信输入、身份和签名器要求通过 `account login --help` 查询。线上过期仍返回对应协议的错误并停止，不会自动切换协议或重新登录。安全存储不可用或不可读时返回配置错误，应按错误提示恢复系统安全存储或使用明确提供的私有配置，不能把读取失败当成没有账号。
 
 账号管理失败输出 `{"ok":false,"command":"account","error":{...}}`。调用方读取 `error.code`、`error.fix` 和 `error.retry_allowed`。未绑定身份使用 `account_identity_unbound`，缺少风险令牌使用 `risk_token_missing`，验证码和限流分别使用 `captcha_required` 与 `rate_limited`。
 

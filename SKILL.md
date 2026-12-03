@@ -15,6 +15,7 @@ description: 独立的小黑盒社区与内容工具，提供社区发现、信�
 python -I -X utf8 "<skill>/scripts/xhh.py" --help
 python -I -X utf8 "<skill>/scripts/xhh.py" --protocol web doctor --offline
 python -I -X utf8 "<skill>/scripts/xhh.py" describe
+python -I -X utf8 "<skill>/scripts/xhh.py" account list
 python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> account-info
 python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> feed <topic-id> --limit 20
 python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> post <link-id>
@@ -26,6 +27,8 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 ```
 
 账号显式使用 `--account <alias>`、`--config <file>` 或 `--env` 之一。全局参数放在子命令前。状态目录使用 `--data-dir <directory>` 或 `XHH_DATA_DIR`，默认 `~/.xiaoheihe-tools`。
+
+冷启动先读取 `describe` 的 `data.authentication`，在所选目录运行 `account list`，从返回列表取得别名和已存 App/Web 会话。列表为空时先核对返回的 `data_dir`；复用其他已知目录可在当前终端设置一次 `XHH_DATA_DIR`。本地会话存在与在线有效性分开判断，具体步骤见 [账号和运行环境](REFERENCE.md#账号和运行环境)。
 
 首次登录、凭据配置与 App 签名器见 [REFERENCE.md](REFERENCE.md)。Web 协议使用内置 Python 签名器；App 协议需要用户提供签名器和 Java。协议由账号配置或 `--protocol` 明确选择，失败后保持该协议。
 

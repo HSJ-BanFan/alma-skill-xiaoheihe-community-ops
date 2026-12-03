@@ -184,7 +184,14 @@ def _manage_account(args) -> int:
         phone = normalize_phone(phone_input) if phone_input is not None else None
         secrets.append(phone)
         if action == "list":
-            emit({"accounts": store.list(), "session_valid": "not_checked"})
+            listed = store.list()
+            emit({"accounts": listed, "session_valid": "not_checked", "data_dir": str(store.root),
+                  "next": ("Use account status <alias from accounts> in the same data directory; "
+                           "sessions.*.present is local presence, not online validity."
+                           if listed else
+                           "No accounts in this directory. For an existing login, select its known --data-dir "
+                           "and run account list; no other directories were searched. "
+                           "For a new account, use account add <chosen-alias>, then account login --help.")})
         elif action == "add":
             emit(store.add(args.alias, identity=args.identity))
         elif action == "configure":
@@ -304,6 +311,7 @@ def _manage_account(args) -> int:
         elif action == "status":
             account = store.get(args.alias)
             report = store.status(args.alias, phone=phone, expected_revision=account.revision)
+            report["data_dir"] = str(store.root)
             report["protocol_mode"] = getattr(args, "protocol", None) or report["protocol_mode"]
             if args.online:
                 try:
