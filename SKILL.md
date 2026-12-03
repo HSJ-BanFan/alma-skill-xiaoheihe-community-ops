@@ -51,6 +51,8 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 
 发送已获授权的内容时，用 `send` 提交准备结果，提供明确账号、稳定操作 ID 与 `--confirm`。帖子默认保存草稿，`--public` 才公开发布。`verify` 读回并核对内容，分别报告回执、内容一致性、公开可见性与图标渲染证据。恢复同一次操作沿用其 ID。
 
+发帖前读取 [Web/App 发布能力与诊断](REFERENCE.md#webapp-发布能力与诊断)：历史 Web 验收仍有无回执拒绝，根因未定，App 发帖不是已验证的备用通道。离线准备或诊断成功不证明投递；`write_uncertain` 保留原操作 ID、空回执与禁止重发边界。
+
 ## 平台数据
 
 `post` 返回结构化正文，`comments` 返回独立评论节点。正文按顺序保留文字、图片和链接，未知块保留平台数据并报告缺口。`body.status` 区分可用、缺失和解析失败；`body.completeness` 只有在明确证据存在时才为 `complete`。摘要留在 `excerpt`，不会替代正文。
