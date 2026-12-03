@@ -53,6 +53,8 @@ python -I -X utf8 "<skill>/scripts/xhh.py" account --help
 
 Creator 登录使用官方创作者页面，用户自行扫码或输入验证码。登录候选通过身份核对后才保存。凭据留在用户提供的配置或本地账号库，输出脱敏。
 
+`--method web-qr` 申请小黑盒 App 扫码挑战，默认生成短期私有 PNG，电脑不打开浏览器。它要求合法显式 `--web-context <private-json>` 或已安全保存的 Web context，原 jar 与重建 fresh opener 的 Web 身份核验都通过后才保存。旧 `qr` 默认值仍是微信流程。命令、私有输入、预算与未实测边界见 [原生扫码参考](references/web-qr.md)。真实认证、TTL 与全新无头设备初始化仍为 UNVERIFIED。
+
 保存的 App 和 Web 会话分别用于工具的对应协议。`account-info` 的 Web 读取使用 `/account/restore_login`，不会打开浏览器。Creator 登录创建并关闭一次性浏览器上下文，只将核验过的候选保存为工具 Web 会话，不保存浏览器资料。需要使用 Creator 页面时，在浏览器中打开官方页面并完成该浏览器自己的登录。工具会话的保存成功不能证明已有 Creator 浏览器登录，也不能证明两个浏览器上下文共享会话。
 
 缺少会话时，`app_session_missing`、`web_session_missing` 或 `session_missing` 的 `error.fix` 提供带 `--confirm` 的登录命令纲要；短信输入、身份和签名器要求通过 `account login --help` 查询。线上过期仍返回对应协议的错误并停止，不会自动切换协议或重新登录。安全存储不可用或不可读时返回配置错误，应按错误提示恢复系统安全存储或使用明确提供的私有配置，不能把读取失败当成没有账号。

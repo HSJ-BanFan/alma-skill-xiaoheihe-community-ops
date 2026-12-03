@@ -19,12 +19,22 @@ from .payload import Post, plain_text
 from .routes import VERIFIED_READ_ROUTES, is_verified_read
 from .signer import Signer
 from .transport import Transport, cos_authorization
+from .web_auth import WebAuthSession, WebAuthError, QrChallenge, QrState, VerifiedWebSession
+from .web_context import WebAuthContext, WebPublicParams, WebSessionContext
 
 __version__ = "0.6.0rc1"
 
 __all__ = [
     "XhhClient",
     "XhhConfig",
+    "WebAuthSession",
+    "WebAuthError",
+    "WebAuthContext",
+    "WebPublicParams",
+    "WebSessionContext",
+    "QrChallenge",
+    "QrState",
+    "VerifiedWebSession",
     "Post",
     "InteractionMixin",
     "Signer",

@@ -94,12 +94,12 @@ def _set_cookie(jar, name, value):
         comment=None, comment_url=None, rest={"HttpOnly": None}, rfc2109=False))
 
 
-def _derived_cookies(jar, candidate, context):
+def _derived_cookies(jar, candidate, context, *, include_risk=True):
     for name in ("pkey", "user_pkey"):
         _set_cookie(jar, name, candidate.pkey)
     for name in ("heybox_id", "user_heybox_id"):
         _set_cookie(jar, name, candidate.identity)
-    if context.risk_token:
+    if include_risk and context.risk_token:
         _set_cookie(jar, "x_xhh_tokenid", context.risk_token)
 
 
@@ -161,10 +161,7 @@ def _challenge(result):
     return QrChallenge(url, tokens[0], raw, expires_at)
 
 
-def _candidate(result, jar):
-    pkey = result.get("pkey")
-    if not cookie_value(pkey):
-        raise WebAuthError("web_candidate_invalid")
+def _web_uid(result):
     identities = set()
     for name, key in (("profile", "heybox_id"), ("account_detail", "userid")):
         if name in result:
@@ -177,7 +174,23 @@ def _candidate(result, jar):
             identities.add(identity)
     if len(identities) != 1:
         raise WebAuthError("web_identity_conflict")
-    candidate = CandidateWebSession(pkey, identities.pop())
+    return identities.pop()
+
+
+def _verified_web_identity(result, expected):
+    try:
+        return _web_uid(result) == expected and identity_matches(result, expected)
+    except WebAuthError:
+        return False
+
+
+def _candidate(result, jar):
+    pkey = result.get("pkey")
+    if not cookie_value(pkey):
+        raise WebAuthError("web_candidate_invalid")
+    candidate = CandidateWebSession(pkey, _web_uid(result))
+    if not identity_matches(result, candidate.identity):
+        raise WebAuthError("web_identity_conflict")
     _check_cookies(jar, candidate)
     return candidate
 
@@ -273,17 +286,17 @@ class WebAuthSession:
                 candidate = _candidate(result, self.jar)
                 if expected_identity and candidate.identity != expected_identity:
                     raise WebAuthError("web_identity_conflict")
-                _derived_cookies(self.jar, candidate, self.context.session)
+                _derived_cookies(self.jar, candidate, self.context.session, include_risk=False)
                 original = self._request(IDENTITY_PATH, candidate=candidate)
                 _check_cookies(self.jar, candidate)
-                if not identity_matches(original, candidate.identity):
+                if not _verified_web_identity(original, candidate.identity):
                     raise WebAuthError("web_identity_unverified")
                 fresh_jar = http.cookiejar.CookieJar(policy=_ApiCookiePolicy())
                 _derived_cookies(fresh_jar, candidate, self.context.session)
                 try:
                     fresh = self._request(IDENTITY_PATH, candidate=candidate, opener=_opener(fresh_jar))
                     _check_cookies(fresh_jar, candidate)
-                    if not identity_matches(fresh, candidate.identity):
+                    if not _verified_web_identity(fresh, candidate.identity):
                         raise WebAuthError("web_identity_unverified")
                 except WebAuthError as exc:
                     if exc.code in {"web_cancelled", "web_deadline_exceeded", "web_budget_exhausted",

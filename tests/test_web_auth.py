@@ -57,7 +57,7 @@ class OfflineHTTPS(urllib.request.HTTPSHandler):
         if self.hook:
             self.hook(request, len(self.calls))
         reply = next(self.replies)
-        if isinstance(reply, Exception):
+        if isinstance(reply, BaseException):
             raise reply
         cookies = []
         if isinstance(reply, tuple):
@@ -140,7 +140,8 @@ class WebAuthTests(unittest.TestCase):
             with self.assertRaisesRegex(auth.WebAuthError, "no candidate"):
                 self.session().login(expected_identity="999")
             self.assertEqual(len(handler.calls), 2)
-        for result in ({"user": {"userid": "999"}}, {"account_detail": {"userid": UID}, "profile": {"heybox_id": "999"}}, {}):
+        for result in ({"user": {"userid": "999"}}, {"user": {"userid": UID}},
+                       {"account_detail": {"userid": UID}, "profile": {"heybox_id": "999"}}, {}):
             with offline([responses()[0], confirmed(), ok(result)]):
                 with self.assertRaises(auth.WebAuthError) as error:
                     self.session().login()
@@ -191,6 +192,24 @@ class WebAuthTests(unittest.TestCase):
                     session.login()
                 self.assertEqual(error.exception.code, code)
                 self.assertFalse(handler.calls)
+
+    def test_deadline_and_cancel_at_each_verification_boundary(self):
+        for boundary in (3, 4):
+            for condition in ("cancel", "deadline"):
+                stopped = [False]
+                session = None
+                def hook(request, index):
+                    if index == boundary:
+                        stopped[0] = True
+                        if condition == "deadline":
+                            session.deadline = 0
+                with offline([responses()[0], confirmed(), responses()[4], responses()[4]], hook) as handler:
+                    session = self.session(cancelled=lambda: stopped[0] and condition == "cancel")
+                    with self.assertRaises(auth.WebAuthError) as error:
+                        session.login()
+                    self.assertEqual(error.exception.code, "web_cancelled" if condition == "cancel"
+                                     else "web_deadline_exceeded")
+                    self.assertEqual(len(handler.calls), boundary)
 
     def test_bad_challenges_and_redirects_are_never_fetched(self):
         for url in (QR + "&qr=duplicate", "file:///private?qr=x", "https://example.invalid/no-token"):

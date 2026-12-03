@@ -17,7 +17,7 @@ xhh = "xiaoheihe_tools.xhh:console_main"
 credentials = ["keyring>=25,<26; sys_platform == 'linux'"]
 formatting = ["markdown-it-py==4.2.0"]
 media = ["Pillow>=10"]
-test = ["Pillow>=10", "jsonschema>=4.23,<5", "setuptools>=68", "wheel"]
+test = ["Pillow>=10", "jsonschema>=4.23,<5", "setuptools>=68", "wheel", "zxing-cpp==2.3.0"]
 
 [tool.setuptools]
 packages = ["xiaoheihe_tools", "xiaoheihe_tools.xhh_sdk"]
@@ -27,4 +27,4 @@ license-files = ["scripts/xhh_sdk/LICENSE", "THIRD_PARTY.md"]
 
 [tool.setuptools.package-data]
 xiaoheihe_tools = ["data/*.json"]
-"xiaoheihe_tools.xhh_sdk" = ["*.json", "LICENSE"]
+"xiaoheihe_tools.xhh_sdk" = ["*.json", "LICENSE", "QRCODE_LICENSE"]

@@ -11,6 +11,7 @@
 | 原生表情查询与本地消息准备 | `emojis list/search/get`、`compose` | [表情与 compose](emojis-and-compose.md) | `tests/test_emoji_catalog.py`、`tests/test_agent_schemas.py`、`tests/test_agent_messages.py` |
 | 文档链接与隔离便携性 | `tests/verify_skill_docs.py`、`tests/verify_portable.py` | [表情与 compose](emojis-and-compose.md) | `tests/test_skill_docs.py` |
 | 跨系统管理账号、存储失败与原生验收 | `account add/list/status`、显式 `--env`/`--config` | [管理凭据](managed-credentials.md) | `tests/test_credentials.py`、`tests/verify_credentials.py` |
+| 小黑盒 App 原生扫码 Web 首片 | `account login --method web-qr`、版本化私有 Web context | [Web 原生扫码](web-qr.md) | `tests/test_web_auth.py`、`tests/test_web_context.py`、`tests/test_web_qr_cli.py`、`tests/verify_web_qr.py` |
 
 具体参数与源码符号见各验证页。`describe` 是紧凑的部分命令索引，`describe --command <name>` 展开已收录入口的 schema。Corpus 和 Doctor 的参数直接核对 parser 与 `--help`，不假定所有命令都出现在 describe 中。
 

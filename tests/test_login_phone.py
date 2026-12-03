@@ -565,7 +565,7 @@ class LoginPhoneTests(unittest.TestCase):
                 elif corruption == "legacy":
                     document["schema_version"] = 2
                 else:
-                    document["schema_version"] = 4
+                    document["schema_version"] = 5
                 self.write_fixture_document(document, value)
                 corrupt = self.account_file.read_bytes()
                 with self.assertRaises(XhhConfigError) as failure:

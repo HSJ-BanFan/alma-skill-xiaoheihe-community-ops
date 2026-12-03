@@ -294,8 +294,10 @@ class Transport:
         if req_method == "GET" and payload is not None:
             raise XhhConfigError("Web GET requests cannot carry a payload")
         cookie = self.config.cookie_web
+        web_risk = (self.config.web_context.risk_token if self.config.web_context is not None
+                    else self.config.risk_token)
         for name, value in (extra_cookies or {}).items():
-            if name in _SESSION_FIELDS or (name == "x_xhh_tokenid" and self.config.risk_token is not None):
+            if name in _SESSION_FIELDS or (name == "x_xhh_tokenid" and web_risk is not None):
                 raise XhhConfigError("extra cookies cannot override protected session fields")
             if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", name) or not value:
                 raise XhhConfigError("invalid extra cookie name or value")

@@ -32,6 +32,19 @@ def numeric_uid(value: object) -> str | None:
     return None
 
 
+def web_os_type(user_agent: str) -> str:
+    """Fixed official Ar() classification, including its Mac fallback."""
+    if re.search(r"harmony|arkweb", user_agent, re.I):
+        return "ohos"
+    if re.search(r"android", user_agent, re.I):
+        return "Android"
+    if re.search(r"\b(iPad|iPhone|iPod)\b", user_agent) and "Windows" not in user_agent:
+        return "iOS"
+    if re.search(r"Macintosh|Mac OS X", user_agent):
+        return "Mac"
+    return "Windows" if "Windows NT" in user_agent else "Mac"
+
+
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -79,9 +92,9 @@ class WebPublicParams:
                 or not re.fullmatch(r"[0-9a-f]{32}", self.device_id)
                 or not isinstance(self.web_version, str)
                 or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", self.web_version)
-                or self.x_os_type not in {"Windows", "Mac OS", "Linux", "Android", "iOS"}
                 or not isinstance(self.user_agent, str) or not 1 <= len(self.user_agent) <= 1024
                 or any(ord(c) < 32 or ord(c) > 126 for c in self.user_agent)
+                or self.x_os_type != web_os_type(self.user_agent)
                 or self.origin not in {"https://www.xiaoheihe.cn", "https://creator.xiaoheihe.cn"}):
             raise _invalid()
 

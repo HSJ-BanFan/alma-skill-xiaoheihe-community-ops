@@ -1,5 +1,7 @@
 # 小黑盒 SDK 来源
 
+本地 QR 编码器 `scripts/xhh_sdk/qrcodegen.py` 来自 [Nayuki QR Code generator v1.8.0](https://github.com/nayuki/QR-Code-generator/tree/720f62bddb7226106071d4728c292cb1df519ceb)，固定 commit `720f62bddb7226106071d4728c292cb1df519ceb`，源文件为 `python/qrcodegen.py`。MIT 许可原文保留在源码与 `scripts/xhh_sdk/QRCODE_LICENSE`。原字节 SHA-256 为 `b089855caf16185c61421ea4927c1b213cf9468940d71fa8ab11ef83662dcc84`，仅移除行尾空白并统一 LF 后，vendored SHA-256 为 `d9ac5943cb22fbd8a72e2ad846ecb055a1484ab74d8af8d118071eaeb684affb`。产品 PNG 编码和终端展示使用 Python 标准库，不增加必选依赖。zxing-cpp 2.3.0 只作为独立测试解码器。
+
 `scripts/xhh_sdk` 基于 `HSJ-BanFan/xiaoheihe-api-collect` 的 `cli/xhh_sdk` Python 源码与 `api_catalog.json`。来源版本为 `e3e350d5724fa465d254a65ad16e241b6395a09f`，SDK 自报版本为 `0.6.0rc1`。
 
 源仓库是 <https://github.com/HSJ-BanFan/xiaoheihe-api-collect>。初始代码复制自与该提交一致且工作树干净的 checkout，并统一为 LF 行尾。SDK 的来源提交和 MIT 许可保留在技能目录内，许可位于 `scripts/xhh_sdk/LICENSE`。技能目录内的文件不是上游字节的完整副本，本技能保留并维护以下下游补丁。`SNAPSHOT.json` 记录来源修订、各文件的 SHA-256 和补丁说明。

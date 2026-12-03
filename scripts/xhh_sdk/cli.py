@@ -32,6 +32,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
+from .identity import identity_matches as _identity_matches
 
 from . import __version__
 from .client import XhhClient
@@ -138,9 +139,6 @@ def _mask_identity(identity: str) -> str:
     return "***" + identity[-2:] if len(identity) > 4 else "*" * len(identity)
 
 
-from .identity import identity_matches as _identity_matches
-
-
 def _manage_account(args) -> int:
     action = args.account_action
     phone_input = getattr(args, "phone", None)
@@ -203,6 +201,35 @@ def _manage_account(args) -> int:
             protocol_mode = "app" if args.method == "sms" else "web"
             if getattr(args, "protocol", None) not in (None, protocol_mode):
                 raise XhhConfigError("protocol override conflicts with the login method")
+            if args.method == "web-qr":
+                from .accounts import VerifiedLoginObservation
+                from .qr_display import QrDisplay
+                from .web_auth import WebAuthSession, WebAuthError
+                from .web_context import WebAuthContext, WebSessionContext
+                context = (WebSessionContext.from_file(args.web_context) if args.web_context
+                           else account.session_contexts.get("web"))
+                if context is None:
+                    raise XhhConfigError(
+                        "Use --web-context with legitimate Web device inputs; "
+                        "fresh headless device initialization is UNVERIFIED",
+                        code="web_context_required")
+                session = WebAuthSession(WebAuthContext(context), timeout=args.timeout,
+                                         max_requests=args.max_requests)
+                try:
+                    with QrDisplay(args.qr_display) as display:
+                        result = session.login(expected_identity=account.identity,
+                            on_challenge=display.show,
+                            on_state=lambda state: print("Web QR: " + state.value, file=sys.stderr))
+                    session.check_active()
+                    saved = store.save_login(args.alias, pkey=result.pkey, identity=result.identity,
+                        expected_revision=account.revision, protocol_mode="web", web_context=result.context,
+                        observation=VerifiedLoginObservation(result.identity, "web", "web-qr"))
+                except KeyboardInterrupt:
+                    raise WebAuthError("web_cancelled") from None
+                emit({**saved, "state": "verified", "protocol_mode": "web", "login_method": "web-qr",
+                      "session_valid": True, "api_identity_verified": True, "candidate_persisted": True,
+                      "browser_session_persisted": False})
+                return 0
             if args.method == "qr":
                 from .login import login_wechat_qr as login_impl
                 print(f"Scan the QR image that opens in your browser for alias {account.alias}; "
@@ -381,8 +408,9 @@ def main(argv: list[str] | None = None) -> int:
         "login", help="log in: Creator Web session, legacy WeChat web session, or App session from an SMS code")
     p_login.add_argument("alias")
     p_login.add_argument("--browser", choices=["msedge", "chrome", "chromium"], default="msedge")
-    p_login.add_argument("--method", choices=["creator", "qr", "browser", "sms"], default="qr",
+    p_login.add_argument("--method", choices=["creator", "qr", "browser", "sms", "web-qr"], default="qr",
                          help="creator: official Creator page, 小黑盒App扫码 (not 微信) or page SMS; "
+                              "web-qr: native 小黑盒 App scan, private local PNG, no computer browser; "
                               "qr/browser: WeChat web SSO legacy flow, availability unverified, "
                               "verified with Web protocol; "
                               "sms: App session from a phone code, verified with App protocol")
@@ -391,6 +419,12 @@ def main(argv: list[str] | None = None) -> int:
     p_login.add_argument("--identity", help="numeric account id used to sign --method sms requests")
     p_login.add_argument("--risk-token", help="x_xhh_tokenid value from a logged-in browser session")
     p_login.add_argument("--timeout", type=float, default=180)
+    p_login.add_argument("--web-context", help="private JSON with legitimate Web device inputs for web-qr; "
+                         "or reuse a securely saved Web context; fresh headless initialization UNVERIFIED")
+    p_login.add_argument("--max-requests", type=int, default=128,
+                         help="web-qr attempt budget including request, polls and both identity checks")
+    p_login.add_argument("--qr-display", choices=["png", "terminal"], default="png",
+                         help="web-qr short-lived private local PNG by default; terminal reveals QR only when selected")
     p_login.add_argument("--confirm", action="store_true")
     for action in ("logout", "remove"):
         p = actions.add_parser(action, help="local account change, does not revoke server sessions")
