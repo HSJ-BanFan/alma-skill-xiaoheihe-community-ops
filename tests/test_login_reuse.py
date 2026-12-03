@@ -23,7 +23,7 @@ class LoginReuseTests(unittest.TestCase):
     def setUp(self):
         self.context = contextlib.ExitStack()
         self.addCleanup(self.context.close)
-        self.directory = Path(self.context.enter_context(tempfile.TemporaryDirectory()))
+        self.directory = Path(self.context.enter_context(tempfile.TemporaryDirectory())).resolve()
         self.data = self.directory / "synthetic state with spaces"
         self.home = self.directory / "synthetic home"
         self.context.enter_context(patch.object(Path, "home", return_value=self.home))
