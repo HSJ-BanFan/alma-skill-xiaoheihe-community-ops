@@ -145,9 +145,19 @@ class CredentialTests(unittest.TestCase):
             self.assertIn("0600", str(caught.exception))
         self.assertFalse(self.root.exists())
 
+    def grow(self, store):
+        document = json.loads(store.backend.read())
+        prototype = document["accounts"]["fixture"]
+        for index in range(20):
+            sealed = json.loads(json.dumps(prototype))
+            sealed["value"]["alias"] = "volume" + str(index)
+            sealed["value"]["sessions"] = {"web": "synthetic-volume-" + "x" * 2048}
+            document["accounts"]["volume" + str(index)] = sealed
+        store.backend.write(json.dumps(document))
+
     def seed(self, store):
         store.add("Fixture", identity="101")
-        for protocol in ("app", "web"):
+        for protocol in ("web",):
             store.save_login("fixture", pkey=SECRET, identity="101",
                              expected_revision=store.get("fixture").revision,
                              protocol_mode=protocol)
@@ -167,7 +177,7 @@ class CredentialTests(unittest.TestCase):
                 self.assertEqual(status["storage"], protection)
                 self.assertNotIn(SECRET, json.dumps(status))
                 revision = store.get("fixture").revision
-                store.logout("fixture", protocol="app")
+                store.configure("fixture", {"timeout": 14})
                 self.assertNotEqual(revision, store.get("fixture").revision)
                 self.assertEqual(store.get("fixture").sessions, {"web": SECRET})
                 with self.assertRaises(XhhConfigError):
@@ -183,7 +193,7 @@ class CredentialTests(unittest.TestCase):
                     self.seed(store)
                     revision = store.get("fixture").revision
                     setattr(system, failure, True)
-                    self.assert_private_error(lambda: store.configure("fixture", {"protocol_mode": "app"}))
+                    self.assert_private_error(lambda: store.configure("fixture", {"timeout": 14}))
                     setattr(system, failure, False)
                     self.assertEqual(store.get("fixture").revision, revision)
                     self.assertEqual(store.get_config("fixture").protocol_mode, "web")
@@ -207,11 +217,12 @@ class CredentialTests(unittest.TestCase):
                     self.assert_private_error(lambda: store.add("new"), guidance=False)
                     self.assertEqual(store.backend.read(), value)
 
+
     def test_keychain_large_documents_use_bounded_commands_and_clean_old_chunks(self):
         with self.route("darwin") as (store, system):
-            self.seed(store)
-            store.configure("fixture", {"device_info": "中文$()'\\\"" * 1800})
-            self.assertEqual(store.get("fixture").config["device_info"], "中文$()'\\\"" * 1800)
+            body = json.dumps({"text": "中文$()'" * 1800})
+            store.backend.write(body)
+            self.assertEqual(store.backend.read(), body)
             manifest = json.loads(store.backend._get(store.backend.scope))
             self.assertGreater(manifest["chunks"], 1)
             self.assertEqual(len(system.items), manifest["chunks"] + 1)
@@ -234,6 +245,7 @@ class CredentialTests(unittest.TestCase):
         for failure in ("chunk", "manifest", "uncertain_manifest"):
             with self.subTest(failure=failure), self.route("darwin") as (store, system):
                 self.seed(store)
+                self.grow(store)
                 old = store.backend.read()
                 put = store.backend._put
                 calls = 0
@@ -248,9 +260,9 @@ class CredentialTests(unittest.TestCase):
                         raise vault._unavailable("Fixture readback failure")
 
                 with patch.object(store.backend, "_put", side_effect=failing_put):
-                    self.assert_private_error(lambda: store.configure("fixture", {"device_info": "x" * 6000}))
+                    self.assert_private_error(lambda: store.configure("fixture", {"timeout": 14}))
                 if failure == "uncertain_manifest":
-                    self.assertEqual(store.get("fixture").config["device_info"], "x" * 6000)
+                    self.assertEqual(store.get("fixture").config["timeout"], 14)
                 else:
                     self.assertEqual(store.backend.read(), old)
                 self.assertEqual(store.get_config("fixture").pkey, SECRET)
@@ -265,7 +277,7 @@ class CredentialTests(unittest.TestCase):
             self.assert_private_error(store.list, guidance=False)
         with self.route("darwin") as (store, system):
             self.seed(store)
-            store.configure("fixture", {"device_info": "x" * 6000})
+            self.grow(store)
             manifest = json.loads(store.backend._get(store.backend.scope))
             first = store.backend._chunk_scope(manifest, 0)
             second = store.backend._chunk_scope(manifest, 1)

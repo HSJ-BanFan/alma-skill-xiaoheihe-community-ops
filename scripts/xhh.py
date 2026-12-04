@@ -74,7 +74,7 @@ def parser():
     source.add_argument("--account", help="explicit account alias; no main/alt policy")
     source.add_argument("--config", type=Path, help="explicit credential JSON")
     source.add_argument("--env", action="store_true", help="read XHH_PKEY and XHH_HEYBOX_ID")
-    result.add_argument("--protocol", choices=("app", "web"))
+    result.add_argument("--protocol", choices=("web",))
     result.add_argument("--data-dir", type=Path, default=data_root())
     commands = result.add_subparsers(dest="command", required=True)
     for name in ("account-info", "operation"):
@@ -150,7 +150,7 @@ def parser():
         if name == "publish":
             command.add_argument("spec_file", type=Path)
             command.add_argument("--public", action="store_true", help="publish publicly; default saves a platform draft")
-    for name in ("account", "doctor", "signer"):
+    for name in ("account", "doctor"):
         commands.add_parser(name, add_help=False, help="bundled SDK account/runtime command; append --help")
     return result
 
@@ -158,9 +158,6 @@ def parser():
 def load_config(args):
     reader = browser.READERS.get(getattr(args, "reader", None))
     if args.command == "post" and reader and reader.protocol == "public":
-        if args.protocol:
-            raise XhhConfigError(
-                "the html reader is public and cannot use --protocol")
         identity = (
             AccountStore(args.data_dir).get(args.account).identity
             if args.account else "0"
@@ -169,7 +166,6 @@ def load_config(args):
     public_auto = (
         args.command == "post"
         and args.reader == "auto"
-        and args.protocol is None
     )
     if args.account:
         try:
@@ -196,56 +192,9 @@ def load_config(args):
     return config
 
 
-def load_clients(args, config, client_factory):
-    if args.command != "post":
-        return {config.protocol_mode: client_factory(config)}
-    reader = browser.READERS.get(args.reader)
-    if reader and reader.protocol == "public":
-        if args.protocol:
-            raise XhhConfigError(
-                "the html reader is public and cannot use --protocol")
-        return {config.protocol_mode: client_factory(config)}
 
-    provider = reader.protocol if reader else None
-    if provider and args.protocol and args.protocol != provider:
-        raise XhhConfigError(
-            f"{args.reader} reader requires the {provider} protocol",
-            code=f"{provider}_session_missing",
-        )
-    if args.account:
-        store = AccountStore(args.data_dir)
-        account = store.get(args.account)
-        if provider:
-            protocols = (provider,)
-        elif args.protocol:
-            protocols = (args.protocol,)
-        else:
-            protocols = tuple(
-                protocol for protocol in ("app", "web")
-                if protocol in account.sessions
-            )
-        if not protocols:
-            if (config.extra or {}).get("public_reader"):
-                return {
-                    config.protocol_mode: client_factory(config),
-                }
-            raise XhhConfigError(
-                "auto reader has no stored App or Web session",
-                code="session_missing",
-            )
-        clients = {}
-        for protocol in protocols:
-            selected = store.get_config(args.account, protocol=protocol)
-            if "account_selected" in config.extra:
-                selected.extra["account_selected"] = config.extra["account_selected"]
-            clients[protocol] = client_factory(selected)
-        return clients
-    if provider and config.protocol_mode != provider:
-        raise XhhConfigError(
-            f"{args.reader} reader requires the {provider} protocol",
-            code=f"{provider}_session_missing",
-        )
-    return {config.protocol_mode: client_factory(config)}
+def load_clients(args, config, client_factory):
+    return {"web": client_factory(config)}
 
 
 def public_error(error, protocol=None):
@@ -479,7 +428,7 @@ def main(argv=None, *, client_factory=XhhClient):
     argv = list(sys.argv[1:] if argv is None else argv)
     root_parser = parser()
     args, remaining = root_parser.parse_known_args(argv)
-    if args.command in ("account", "doctor", "signer"):
+    if args.command in ("account", "doctor"):
         from xhh_sdk import cli
         cli.DEFAULT_CONFIG = args.data_dir / "config.json"
         forwarded = ["--data-dir", str(args.data_dir)]

@@ -29,16 +29,6 @@ class PostEncodingVersionTests(unittest.TestCase):
                              prepared["fingerprint"])
             self.assertFalse(data_dir.exists())
 
-    def test_app_posts_and_non_post_messages_keep_their_previous_version(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data_dir = Path(folder) / "unused"
-            specs = [({"kind": "post", "content": [{"type": "text", "text": "body"}]}, "app"),
-                     ({"kind": "comment", "target": {"link_id": "501"},
-                       "content": [{"type": "text", "text": "body"}]}, "web")]
-            for spec, protocol in specs:
-                prepared = compose(spec, data_dir, protocol=protocol)
-                self.assertEqual(prepared["renderer_version"], RENDERER_VERSION)
-            self.assertFalse(data_dir.exists())
 
 
 if __name__ == "__main__":

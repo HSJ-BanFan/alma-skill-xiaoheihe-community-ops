@@ -103,12 +103,6 @@ class WebQrCLITests(unittest.TestCase):
         with offline() as handler:
             self.assertEqual(self.invoke(with_context=False)[0], 1)
             self.assertFalse(handler.calls)
-        output = io.StringIO()
-        with offline() as handler, contextlib.redirect_stdout(output):
-            code = cli.main(["--data-dir", str(self.data), "--protocol", "app", "account", "login",
-                             "Synthetic", "--method", "web-qr", "--web-context", str(self.private), "--confirm"])
-        self.assertEqual(code, 1)
-        self.assertFalse(handler.calls)
 
     def test_independent_png_decode_special_and_long_content(self):
         import zxingcpp

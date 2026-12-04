@@ -19,7 +19,6 @@ python -I -X utf8 "<skill>/scripts/xhh.py" account list
 python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> account-info
 python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> feed <topic-id> --limit 20
 python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> post <link-id>
-python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> --protocol app games info <steam-app-id>
 python -I -X utf8 "<skill>/scripts/xhh.py" corpus plan <manifest.json>
 python -I -X utf8 "<skill>/scripts/xhh.py" corpus run <run-id>
 python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> inbox --limit 20
@@ -28,19 +27,17 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 
 需要指定身份时使用 `--account <alias>`、`--config <file>` 或 `--env` 之一。全局参数放在子命令前。状态目录使用 `--data-dir <directory>` 或 `XHH_DATA_DIR`，默认 `~/.xiaoheihe-tools`。
 
-冷启动先读取 `describe` 的 `data.authentication`，在所选目录运行 `account list`，从返回列表取得别名和已存 App/Web 会话。列表为空时先核对返回的 `data_dir`；复用其他已知目录可在当前终端设置一次 `XHH_DATA_DIR`。本地会话存在与在线有效性分开判断，具体步骤见 [账号和运行环境](../REFERENCE.md#账号和运行环境)。
+冷启动先读取 `describe` 的 `data.authentication`，在所选目录运行 `account list`，从返回列表取得别名和已存 Web 会话。列表为空时先核对返回的 `data_dir`；复用其他已知目录可在当前终端设置一次 `XHH_DATA_DIR`。本地会话存在与在线有效性分开判断，具体步骤见 [账号和运行环境](../REFERENCE.md#账号和运行环境)。
 
-首次登录、凭据配置与 App 签名器见 [REFERENCE.md](../REFERENCE.md)。Web 协议使用内置 Python 签名器；App 协议需要用户提供签名器和 Java。协议由账号配置或 `--protocol` 明确选择，失败后保持该协议。
+首次 Web 登录和凭据配置见 [REFERENCE.md](../REFERENCE.md)。Web 使用内置 Python 签名器，默认无需传协议参数；`--protocol web` 是兼容可选参数。
 
 申请小黑盒 App 原生扫码、提供私有 Web context 或恢复扫码会话时，读 [Web 扫码登录](web-qr.md)，使用 `--method web-qr`。真实认证、TTL 与全新无头设备初始化仍为 UNVERIFIED。
 
-核对账号使用过的短信登录手机号时，读取 [手机号登录记录](../REFERENCE.md#短信登录手机号记录)。`account status <alias> --phone <phone>` 返回与已核验登录记录的匹配结果；加 `--online` 同时核验当前会话 UID。记录不足时使用返回的 `not_recorded` 或 `conflict` 状态。
-
-账号管理命令也返回一行 JSON。缺失签名器、风险令牌、未绑定身份、会话或在线核验失败时，读取 `error.code` 和 `error.fix`，不要解析自由文本错误。
+账号管理命令也返回一行 JSON。缺失风险令牌、未绑定身份、会话或在线核验失败时，读取 `error.code` 和 `error.fix`，不要解析自由文本错误。
 
 用户要求逛论坛、回复收件箱来信或继续多轮讨论时，先读取 [CONVERSATION.md](../CONVERSATION.md)。按其中的每轮流程补读正文、定位目标、复用操作 ID并读回新评论。
 
-公开 HTML 正文、媒体下载和离线快照查看不要求账号。App 或 Web 会话只用于对应协议的认证读取、个人数据和写操作；短信验证码只用于创建缺失的 App 会话。保存成功后复用会话，不重复登录。`native` 缺少 App 会话时返回 `app_session_missing`，`website` 缺少 Web 会话时返回 `web_session_missing`；`auto` 跳过缺失的会话并继续尝试可用的公开 HTML。
+公开 HTML 正文、媒体下载和离线快照查看不要求账号。Web 会话用于认证读取、个人数据和写操作。保存成功后复用会话，不重复登录。`auto` 可尝试公开 HTML；显式 `website` 复用保存的 Web context，空目录的公开读取使用内存公共上下文。
 
 准备继续既有讨论、核对来信处置或恢复发送结果时，读取 [互动参考](../docs/INTERACTION.md)。`interaction status <post-id>` 查询参与、轮数和待处理状态，`interaction history <post-id>` 返回评论 ID、作者、回复关系和时间；`--peer <uid>`、`--root <cid>` 缩小讨论范围。互动存储只保存结构化事实，原文和配图按需要用 `post`、`thread` 当前读取取得。`interaction sync <post-id>` 在预算内核验账号并补录事实，调用方决定是否回复及回复风格。
 
@@ -56,7 +53,7 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 
 发送已获授权的内容时，用 `send` 提交准备结果，提供明确账号、稳定操作 ID 与 `--confirm`。帖子默认保存草稿，`--public` 才公开发布。`verify` 读回并核对内容，分别报告回执、内容一致性、公开可见性与图标渲染证据。恢复同一次操作沿用其 ID。
 
-发帖前读取 [Web/App 发布能力与诊断](../REFERENCE.md#webapp-发布能力与诊断)：历史 Web 验收仍有无回执拒绝，根因未定，App 发帖不是已验证的备用通道。离线准备或诊断成功不证明投递；`write_uncertain` 保留原操作 ID、空回执与禁止重发边界。
+发帖前读取 [Web 发布能力与诊断](../REFERENCE.md#内容准备发布与回评)。离线准备或诊断成功不证明投递；`write_uncertain` 保留原操作 ID、空回执与禁止重发边界。
 
 ## 平台数据
 
@@ -64,17 +61,15 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 
 用 `community list/search/info/children` 找社区，`topics` 搜话题，`feed` 和 `hot` 浏览轻量条目，`search` 搜帖子、游戏或用户。信息流的创建时间、评论数和充电数排序只作用于本次返回的条目，不能当作全站排序。评论可选 `--sort hot/time_aes/time_desc`。列表中出现无法规范化的混合记录时，工具保留可用条目，并在 `coverage.gaps` 与 `coverage.invalid` 中报告缺口。
 
-`games info STEAM_APP_ID` 用 App GET `/game/get_game_detail?appid=<id>` 读取一个游戏详情资源。返回 `game`、`community`、`related_games`、`relation_groups`、`menus` 和 `source`；返回的 `steam_appid` 或 `appid` 必须匹配请求。社区有可用 `topic_detail.topic_id` 且 `has_bbs` 明确为真时才提供 feed 导航。三组关系 `morelike`、`similar_games`、`publisher_games` 按游戏 ID 合并并保留全部 `relations`。组内空数组为 `observed_empty`；缺少键为 `not_returned` 并报告缺口，不表示没有关系。无效形状或记录会报告缺口，保留有效游戏并返回 `partial`。此命令拒绝 `--pages > 1` 和 `--resume`，`--limit` 不截断嵌套关系，`--raw` 返回一次详情请求的原始响应。字段合同、计数和证据范围见 [REFERENCE.md](../REFERENCE.md#games-info-steam_app_id)。
-
 `feed --order newest/recommended/recent-replies` 选择平台原生发布时间、推荐或回复时间排序。`--sort` 只对已取得条目排序，两个选择的作用范围不同。
 
 `thread <post-id> <root-id> --around <comment-id>` 读取根楼层、回复对象、祖先链和当前可取得的后续回复。已观察目标的 `reply_location` 给出回复所需的根楼页号、每页大小、排序和目标所在页的输入游标。`target_observed=false` 和 `missing_ancestor_ids` 表示上下文仍不足，不生成缺失楼层。
 
 分页读取可设置 `--pages`、`--requests`、`--seconds` 和条目上限 `--limit`。这些是硬上限；同一次读取中的重定向也计入请求数。`coverage.completion` 区分确认结束、还有更多和未知。预算停止时保留已读内容与 `coverage.resume`。相同资源、筛选和账号可用 `--resume` 续读。单资源一次返回的集合被 `--limit` 截断时返回 `partial/item_budget`，报告 `single_response_truncated` 和 `omitted`，且不生成 resume；需要时提高上限后重读。例外是 `user --view relations`，它返回 `partial/relation_collection_partial` 和 `missing_count`，不报告 `omitted`。`complete`、`partial`、`blocked`、`retryable_failure`、`failed` 和 `cursor_stalled` 是不同状态。验证码、限流、会话失效和未知非成功状态会停止且不返回 resume。
 
-需要按多个社区、查询或话题批量收集公开条目时使用 `corpus`。v1 支持 `feed`、`search --type link` 和 `hashtags links`。Manifest 固定账号、协议、查询、过滤和配额，一个 run 的所有身份核对、页面请求和 reader fallback 共享全局预算。每次持久化 request attempt 最多派发一次 HTTP 请求；进程在请求后退出时，这次 reservation 仍计入配额。每一页会先持久化，再交付条目、去重实体、查询成员关系和未消费的同页余量。相同帖子出现在多个查询中只保存一份内容，并保留多条 membership。完整 Manifest 字段、query 类型和输出见 [REFERENCE.md](../REFERENCE.md#有界-corpus)。
+需要按多个社区、查询或话题批量收集公开条目时使用 `corpus`。v1 支持 `feed`、`search --type link` 和 `hashtags links`。Manifest 固定账号、协议、查询、过滤和配额，一个 run 的所有身份核对、页面请求和 reader fallback 共享全局预算。每次持久化 request attempt 最多派发一次 HTTP 请求；进程在请求后退出时，这次 reservation 仍计入配额。每一页会先持久化，再交付条目、去重实体、查询成员关系和未消费的同页余量。相同帖子出现在多个查询中只保存一份内容，并保留多条 membership。完整 Manifest 字段、query 类型和输出见 [REFERENCE.md](../REFERENCE.md#互动与-corpus)。
 
-`corpus plan`、`corpus status`、`corpus run` 和 `corpus resume` 是完整入口。`plan` 与 `status` 不加载账号。`status` 可在无凭据、无签名器时读取持久化 checkpoint。`paused_budget` 只有在原 Manifest 仍有配额时可恢复。HTTP 408、5xx、DNS、TLS、timeout 和连接重置等可重试传输错误产生 `paused_retryable`，可直接 resume。验证码、限流、会话失效或不可重试平台错误产生 `blocked_human`，不得自动恢复。用户处理阻塞后执行 `corpus resume <run-id> --acknowledge-block`。固定配额耗尽不能通过 resume 扩大。`quota_reached` 只表示达到声明的配额，不表示平台历史已抓完。若 request 配额已经耗尽但同一页仍有 remainder，可用 `corpus resume <run-id> --max-requests 0` 先消费本地 remainder；只有需要读取新页面时才要求新的网络额度。
+`corpus plan`、`corpus status`、`corpus run` 和 `corpus resume` 是完整入口。`plan` 与 `status` 不加载账号。`status` 可在无凭据时读取持久化 checkpoint。`paused_budget` 只有在原 Manifest 仍有配额时可恢复。HTTP 408、5xx、DNS、TLS、timeout 和连接重置等可重试传输错误产生 `paused_retryable`，可直接 resume。验证码、限流、会话失效或不可重试平台错误产生 `blocked_human`，不得自动恢复。用户处理阻塞后执行 `corpus resume <run-id> --acknowledge-block`。固定配额耗尽不能通过 resume 扩大。`quota_reached` 只表示达到声明的配额，不表示平台历史已抓完。若 request 配额已经耗尽但同一页仍有 remainder，可用 `corpus resume <run-id> --max-requests 0` 先消费本地 remainder；只有需要读取新页面时才要求新的网络额度。
 
 `user <uid>` 读取作者公开资料，`--view posts/followers/following` 继续导航。粉丝和关注视图接受平台顶层 `follow_list`，返回条目、总数与 `follow_cnt`；平台忽略请求页大小时仍按实际返回位置生成安全续读。`--view relations` 只返回当次平台 `count/users` 集合，不把空集合或用户列表解释为当前账号的已关注、被关注或互关状态。`favourites folders/posts` 读取当前账号的收藏夹和内容。`inbox` 保留平台消息字段，读取 `entries` 或旧 `messages` 列表，不改已读状态。
 
@@ -82,7 +77,7 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 
 读取时原生短码、官方 `data-emoji` 标签和可唯一识别的字体标签归一化为 `native_emoji`，保留 ID、短码及位置。未知或冲突的身份保留原始数据并报告缺口。
 
-`post --reader native/website/html/auto` 选择正文读取方式。`native` 要求 App，`website` 要求 Web，`html` 读取无凭据的公开页面。`html` 不接受 `--protocol`，不需要账号或签名器；如果同时传入 `--account`，工具先验证别名，只把账号 UID 用作快照命名空间。显式入口不会切换协议，`auto` 只跳过缺失的会话并记录每次尝试。正文和身份证据按实际读取器记录，公开 HTML 不会继承 App 或 Web 的核验结果。除只读元数据外，所需正文为空会以 `body_missing` 失败。标题或作者没有公开证据时保留缺口，不从帖子 ID 或通用站点标题推断。`--section` 和 `--body-format` 可减少不需要的输出，`--raw` 包含成功 reader 的原始响应，仅用于检查。
+`post --reader website/html/auto` 选择正文读取方式。`website` 使用 Web 上下文，`html` 读取公开页面，`auto` 在预算内尝试 Web 与公开 HTML。若同时传入 `--account`，公开 HTML 只把账号 UID 用作快照命名空间，不继承 Web 身份核验。除只读元数据外，所需正文为空会以 `body_missing` 失败。标题或作者没有公开证据时保留缺口，不从帖子 ID 或通用站点标题推断。`--section` 和 `--body-format` 可减少输出，`--raw` 包含成功 reader 的原始响应。
 
 `data.body_candidates` 为每个成功 reader 提供正文长度、块数、块类型、缺口、来源和正文摘要。它不复制正文。用这些摘要比较 reader，不要把 metadata 来源当成正文来源。
 
@@ -100,7 +95,7 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 
 回答评论限制、文章/图文/热点计划的用途与申请门槛、奖励机会或计划元数据时，先读 [评论与投稿规则](platform-rules.md)。该文件区分工具强制、官方指引日期、按日期观察和平台决定，不把选项存在、普通发帖权限或旧账号拒绝当成资格结论。
 
-编写或发布正文、本地预览、上传图片、封面和贴纸时，读 [投稿格式与媒体](formatting.md)。发帖 spec 首选 `post_format`。Web 的 `image_text` 发送字面纯文本和尾部图片，`article` 接受 HTML/Markdown 和就地图片；两种都支持独立封面。App 保留旧 SDK 协议。`preview-post` 默认 Web，向 App 账号发送前用全局 `--protocol app` 预览相同协议。CLI spec 的 `content_format` 默认 `text`；转换 Markdown 时显式写 `"post_format": "article", "content_format": "markdown"`，并按 `requirements-formatting.txt` 安装可选依赖。预览检查规范 spec、真实 payload 和媒体摘要，不读账号、不联网、不写状态。预览或 API 回执都不证明公开可见或计划审核通过。规则表和格式说明只保留在这两份 reference 中。
+编写或发布正文、本地预览、上传图片、封面和贴纸时，读 [投稿格式与媒体](formatting.md)。发帖 spec 首选 `post_format`。Web 的 `image_text` 发送字面纯文本和尾部图片，`article` 接受 HTML/Markdown 和就地图片；两种都支持独立封面。`preview-post` 编译 Web 载荷。CLI spec 的 `content_format` 默认 `text`；转换 Markdown 时显式写 `"post_format": "article", "content_format": "markdown"`，并按 `requirements-formatting.txt` 安装可选依赖。预览检查规范 spec、真实 payload 和媒体摘要，不读账号、不联网、不写状态。预览或 API 回执都不证明公开可见或计划审核通过。规则表和格式说明只保留在这两份 reference 中。
 
 ## 写操作
 

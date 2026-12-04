@@ -376,31 +376,7 @@ class DiscussionRegressionTests(unittest.TestCase):
         self.assertEqual(len(post["data"]["media"]), 1)
         self.assertEqual(len(self.fixture.calls), 1)
 
-    def test_explicit_native_without_app_session_never_uses_web_session(self):
-        self.fixture.article = True
-        code, value = self.run_cli("post", "501", "--reader", "native")
-        self.assertEqual(code, 1)
-        self.assertEqual(value["error"]["code"], "app_session_missing")
-        self.assertEqual(self.fixture.calls, [])
 
-    def test_app_default_reader_uses_the_native_session(self):
-        calls = []
-        config = SimpleNamespace(
-            protocol_mode="app",
-            heybox_id="101",
-            timeout=5,
-            web_origin="https://www.xiaoheihe.cn",
-            user_agent_web="fixture",
-        )
-        def native(route, query=None):
-            calls.append((route, query))
-            return {"status": "ok", "result": {"link": {"id": "501", "text": "native body"},
-                                               "comments": [], "total_page": 1}}
-        client = SimpleNamespace(config=config, transport=SimpleNamespace(signed_request=native))
-        data, scope = Browser(client).execute(xhh.parser().parse_args(["post", "501", "--requests", "1"]))
-        self.assertEqual(data["body"]["text"], "native body")
-        self.assertEqual(data["source"]["protocol"], "app")
-        self.assertEqual(len(calls), 1)
 
     def test_missing_public_readback_does_not_cause_another_send(self):
         self.fixture.show_created = False

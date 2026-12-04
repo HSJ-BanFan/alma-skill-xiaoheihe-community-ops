@@ -15,7 +15,6 @@ from observations import Store
 from test_paging import PagedFixture
 from xhh_sdk.config import XhhConfig
 from xhh_sdk.transport import Transport
-from xhh_sdk.signer import Signer
 
 
 class ReviewFixTests(unittest.TestCase):
@@ -110,27 +109,6 @@ class ReviewFixTests(unittest.TestCase):
         self.assertNotEqual(limited_scope["completion"], "complete")
         self.assertIsNotNone(limited_scope["continuation"])
 
-    def test_app_signing_timeout_and_pre_dispatch_deadline(self):
-        clock, network, signing_limits = [0.0], [], []
-        class SlowSigner(Signer):
-            def __init__(self):
-                self.timeout = 60.0
-            def sign(self, path):
-                signing_limits.append(self.timeout)
-                clock[0] = 2.0
-                return {"_time": 1, "nonce": "fixture", "hkey": "fixture", "_rnd": "fixture"}
-        config = XhhConfig(pkey="fixture", heybox_id="101", protocol_mode="app")
-        signer = SlowSigner()
-        transport = Transport(config, signer=signer)
-        transport._open = lambda request: network.append(request) or b'{"status":"ok","result":{"link":{"id":123},"comments":[]}}'
-        from types import SimpleNamespace
-        with patch("paging.time.monotonic", side_effect=lambda: clock[0]):
-            data, scope = Browser(SimpleNamespace(config=config, transport=transport)).execute(xhh.parser().parse_args(["comments", "123", "--seconds", "1"]))
-        self.assertEqual(network, [])
-        self.assertEqual(signing_limits, [1.0])
-        self.assertEqual(scope["stop_reason"], "time_budget")
-        self.assertEqual(signer.timeout, 60.0)
-        self.assertEqual(config.timeout, 30.0)
 
     def test_raw_thread_spans_root_and_reply_requests(self):
         data, scope = Browser(PagedFixture()).execute(xhh.parser().parse_args(["thread", "123", "9", "--pages", "2", "--raw"]))

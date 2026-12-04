@@ -96,51 +96,8 @@ class LoginReuseTests(unittest.TestCase):
         self.assertEqual(default_sdk["accounts"], [])
         self.assertEqual(default_sdk["data_dir"], str(self.home / ".xhh_sdk"))
 
-    def test_saved_web_reuses_restore_login_and_explicit_app_remains_missing(self):
-        store = self.seed()
-        before = (self.data / "accounts.json").read_bytes()
-        with patch.object(Transport, "signed_request", return_value={"result": {"heybox_id": "12345678"}}) as request:
-            code, result = self.invoke("--account", "Fixture", "account-info")
-        self.assertEqual(code, 0)
-        self.assertTrue(result["ok"])
-        request.assert_called_once_with("/account/restore_login")
-        _, status = self.invoke("account", "status", "Fixture")
-        self.assertEqual(status["data_dir"], str(self.data))
-        self.assertEqual(status["session_valid"], "not_checked")
-        self.assertFalse(status["api_identity_verified"])
-        code, missing = self.invoke("--account", "Fixture", "--protocol", "app", "account-info")
-        self.assertEqual(code, 1)
-        self.assertEqual(missing["error"]["code"], "app_session_missing")
-        self.assertFalse(missing["error"]["retry_allowed"])
-        self.assertIn("account login Fixture --method sms --confirm", missing["error"]["fix"])
-        self.assertIn("account login --help", missing["error"]["fix"])
-        self.assertEqual(store.get_config("Fixture").protocol_mode, "web")
-        self.assertEqual((self.data / "accounts.json").read_bytes(), before)
-        self.assertNotIn("synthetic-private-session", json.dumps(status))
 
-    def test_missing_web_and_both_sessions_give_confirmed_login_outlines(self):
-        self.seed("app")
-        code, missing = self.invoke("--account", "Fixture", "--protocol", "web", "account-info")
-        self.assertEqual(code, 1)
-        self.assertEqual(missing["error"]["code"], "web_session_missing")
-        self.assertIn("account login Fixture --method creator --confirm", missing["error"]["fix"])
-        self.invoke("account", "logout", "Fixture", "--all-sessions", "--confirm")
-        code, empty = self.invoke("--account", "Fixture", "account-info")
-        self.assertEqual(code, 1)
-        self.assertEqual(empty["error"]["code"], "session_missing")
-        self.assertIn("--method sms --confirm", empty["error"]["fix"])
-        self.assertIn("--method creator --confirm", empty["error"]["fix"])
 
-    def test_expired_stub_does_not_change_session_or_try_app(self):
-        self.seed()
-        before = (self.data / "accounts.json").read_bytes()
-        with patch.object(Transport, "signed_request", side_effect=XhhAuthError("synthetic expired")) as request:
-            code, expired = self.invoke("--account", "Fixture", "account-info")
-        self.assertEqual(code, 1)
-        self.assertEqual(expired["error"]["code"], "web_session_expired")
-        self.assertFalse(expired["error"]["retry_allowed"])
-        request.assert_called_once_with("/account/restore_login")
-        self.assertEqual((self.data / "accounts.json").read_bytes(), before)
 
     def test_unavailable_store_is_a_failure_not_an_empty_list_or_login_prompt(self):
         with patch.object(accounts, "_store_backend", side_effect=XhhConfigError("synthetic vault unavailable")):

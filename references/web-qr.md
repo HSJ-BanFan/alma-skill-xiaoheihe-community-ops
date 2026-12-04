@@ -33,7 +33,7 @@ python -I -B -X utf8 -S <skill>/scripts/xhh.py --data-dir <account-dir> account 
 
 默认 PNG 路径只在本次命令期间显示，退出时清理。用 `--qr-display terminal` 显式选择终端展示。二维码内容是短期秘密，不应转发到日志或长期记录。工具只编码平台本次返回的 `qr_url`，不会请求该 URL 下载图片。
 
-后续登录可省略 `--web-context`，复用已安全保存的同协议上下文。普通 Web 读取也会恢复该上下文。明确选择 `--protocol app` 与 `web-qr` 冲突，工具不会将 App 会话转换为 Web 会话。
+后续登录可省略 `--web-context`，复用已安全保存的同协议上下文。普通 Web 读取也会恢复该上下文。Web 为唯一协议；读取旧库时忽略 App 字段并保留已保存的 Web 会话，不会转换凭据。
 
 ## 状态与保存
 
@@ -45,11 +45,11 @@ python -I -B -X utf8 -S <skill>/scripts/xhh.py --data-dir <account-dir> account 
 
 未知状态或结构、网络不确定、风控、2FA、验证码、取消、期限和预算耗尽都会停止。明确带时区且已过期的日期会停止。平台 `expire` 数值的单位没有实证，工具不会猜成 TTL，也不虚构额外平台 expired 枚举。
 
-核验后使用现有账号 revision 事务保存 `sessions.web`、`web-qr` observation 和版本化 `session_contexts.web`。上下文受同一 DPAPI、Keychain 或 SecretService 后端保护，包含公共 Web 参数和独立 Web risk。它不覆盖 App risk。额外 Cookie 白名单为空，不保存整个 jar、挑战或原始响应。App 登录保留 Web context，旧 Web 方法替换会话时清除它。
+核验后使用现有账号 revision 事务保存 `sessions.web`、`web-qr` observation 和版本化 `session_contexts.web`。上下文受同一 DPAPI、Keychain 或 SecretService 后端保护，包含公共 Web 参数和独立 Web risk。旧 App risk 不进入当前 Web context。额外 Cookie 白名单为空，不保存整个 jar、挑战或原始响应。旧 Web 方法替换会话时清除旧 context。
 
 含 Web context 的账号库使用 schema 4，并兼容读取 schema 1、2、3。共享目录的旧 SDK 不支持 schema 4。显式 `XhhConfig.from_file()` 和 `save()` 同样保留 `web_context`，凭据文件继续遵守私有配置规则。
 
-旧默认 `--method qr` 仍是微信 HTTP SSO。`browser` 仍是微信浏览器流程，`creator` 使用 Creator 页面的小黑盒扫码或页面短信，`sms` 创建 App 会话。
+默认 `--method web-qr` 使用本地二维码。`qr`、`browser` 和 `creator` 为兼容的 Web 登录路径；工具不提供短信登录或号码核对。
 
 ## SDK 与离线证据
 

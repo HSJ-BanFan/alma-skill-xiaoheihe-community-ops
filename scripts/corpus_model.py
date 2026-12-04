@@ -250,15 +250,15 @@ class CorpusManifest:
             reader_fields.add("order")
         reader_value = _object(root["reader"], "reader", reader_fields)
         protocol = reader_value["protocol"]
-        if protocol not in {"app", "web"}:
-            raise XhhConfigError("reader protocol must be app or web")
+        if protocol != "web":
+            raise XhhConfigError("reader protocol must be web")
         page_size = _positive_int(
             reader_value["page_size"], "reader page_size", 100)
         if "order" in reader_value:
             order = reader_value["order"]
             if (not isinstance(order, list) or not 1 <= len(order) <= 4
                     or any(not isinstance(item, str) or item not in {
-                        "native", "website", "html", "auto",
+                        "website", "html", "auto",
                     } for item in order)
                     or len(set(order)) != len(order)):
                 raise XhhConfigError(

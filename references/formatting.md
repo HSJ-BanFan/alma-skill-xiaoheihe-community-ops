@@ -4,20 +4,14 @@
 
 ## 投稿形态与协议
 
-本节的字段映射对应 `web` 协议的当前 Creator 表单。`preview-post` 默认使用 `web`，可用全局 `--protocol app` 准备旧 App 表单。发送时使用账号配置的协议；预览应选择相同协议。`coverage.protocol` 给出实际采用的模式。
-
-```console
-python -I -X utf8 "<skill>/scripts/xhh.py" --protocol app preview-post post.json
-```
+本节的字段映射对应唯一的 `web` 协议与当前 Creator 表单。`preview-post` 和发送默认均使用 Web，`--protocol web` 是可选兼容参数。`coverage.protocol` 给出模式。
 
 | 协议 | `post_type` | 正文和标签 | 封面与可见性 |
 | --- | --- | --- | --- |
 | `web` | 不选计划为 `1`，选计划为 `2` | 文章 HTML 与图片元数据；图文字面文本与尾部图片；hashtag 不带前导 `#` | 两种形态都可带封面；可见性 `1/2/3` |
-| `app` 旧适配器 | 图文 `1`，文章 `3`；计划字段独立传递 | 保留 HTML、原生表情标签和图片块顺序；hashtag 保留前导 `#` | 封面和可见性仅支持显式文章；原样传递旧 `0/1/2/3` 值 |
 
-旧 App 表单保留来源 SDK 的协议，不把当前 Web 前端映射套到 App 请求。旧可见性取值的当前含义需按 App 选项核实，不能直接套用 Web 的解释。旧 App 适配器不支持新 `authorship`、`declaration`、`source` 字段，工具在发送前明确拒绝；这不表示平台所有 App 版本都不支持它们。
 
-底层 SDK 的 `Post` 保留旧 `content_format="html"` 和 `build(protocol="app")` 默认值。CLI spec 的 `content_format` 仍默认 `text`。`publish` 和 `preview-post` 显式传递实际协议，因此底层默认值不会改变 CLI 行为。
+底层 SDK 的 `Post` 默认 `content_format="html"`，`build()` 默认即 Web。CLI spec 的 `content_format` 默认 `text`；`publish` 和 `preview-post` 编译同一 Web 载荷。
 
 发帖 spec 首选 `post_format` 选择形态：
 
@@ -34,7 +28,7 @@ python -I -X utf8 "<skill>/scripts/xhh.py" --protocol app preview-post post.json
 
 ## content_format
 
-CLI spec 的 `content_format` 默认 `text`。它不选择投稿形态。以下行为描述 Web；旧 App 适配器保留图文 HTML 输入。
+CLI spec 的 `content_format` 默认 `text`。它不选择投稿形态。
 
 | 值 | 行为 | 可用形态 |
 | --- | --- | --- |
@@ -42,7 +36,7 @@ CLI spec 的 `content_format` 默认 `text`。它不选择投稿形态。以下�
 | `html` | 调用方提供的 HTML 原样进入一个 `html` 块。调用方负责标签合法性和转义。 | 仅 `article` |
 | `markdown` | 由本工具自动转换为 HTML，再走同一 `Post.build()`。 | 仅 `article` |
 
-Web 的 `image_text` 只接受 `text`。携带 `html` 或 `markdown` 时工具拒绝，不会把富文本静默降级成纯文本。App 的旧适配器额外接受 `image_text` 加 `html`，但仍不接受 Markdown。两种协议的 Markdown 都必须显式写 `post_format: "article"`。
+Web 的 `image_text` 只接受 `text`。携带 `html` 或 `markdown` 时工具拒绝，不会把富文本静默降级成纯文本。Markdown 必须显式写 `post_format: "article"`。
 
 把 Markdown 填进 `text` 或 `html` 时不会转换。`text` 会显示字面字符，`html` 也不会替你解析。需要自动转换时显式写 `"post_format": "article", "content_format": "markdown"`。
 
@@ -212,7 +206,7 @@ python -I -X utf8 "<skill>/scripts/xhh.py" --account <alias> publish post.json -
 
 ## 媒体摘要与可见性
 
-`preview-post` 的 `media.images` 按 payload 顺序给出 `ordinal`、`placement`（`inline` 或 `trailing`）、`url`，以及正文和图片块中真实存在的 `alt`、`title`、`width`、`height`。重复图片保留多个条目。Web 文章的图片元数据尾部不重复计数，旧 App 的尾部图库仍保留。`media.cover_url` 单独报告，不与正文图混在一起。
+`preview-post` 的 `media.images` 按 payload 顺序给出 `ordinal`、`placement`（`inline` 或 `trailing`）、`url`，以及正文和图片块中真实存在的 `alt`、`title`、`width`、`height`。重复图片保留多个条目。Web 文章的图片元数据尾部不重复计数。`media.cover_url` 单独报告，不与正文图混在一起。
 
 摘要从最终 payload 读回。`text` 格式里被转义的 `<img>` 字样不会计为图片。`article` 的 `img` 元数据块不会重复计数。存在图片块或预览条目都不证明平台公开显示。
 

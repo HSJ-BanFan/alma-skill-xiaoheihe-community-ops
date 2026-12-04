@@ -75,7 +75,7 @@ def draft_schema():
 
 def prepared_schema():
     return {"type": "object", "properties": {"schema_version": {"type": "integer", "const": 1}, "prepared_version": {"type": "integer", "const": 1},
-            "spec": draft_schema(), "protocol": {"enum": ["web", "app"]}, "catalog_version": {"type": "string"},
+            "spec": draft_schema(), "protocol": {"enum": ["web"]}, "catalog_version": {"type": "string"},
             "catalog_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
             "renderer_version": {"type": "string"}, "image_hashes": {"type": "object"}, "fingerprint": {"type": "string"}},
             "required": ["prepared_version", "spec", "protocol", "catalog_version", "catalog_fingerprint", "renderer_version", "image_hashes", "fingerprint"],
@@ -217,8 +217,8 @@ def compose(spec, data_dir, *, protocol="web", catalog=None):
     if not isinstance(spec, dict) or spec.get("schema_version", 1) != 1 or type(spec.get("schema_version", 1)) is not int:
         raise MessageError("invalid_message_spec", "message spec requires schema_version 1")
     kind = spec.get("kind")
-    if kind not in ("post", "comment", "reply") or protocol not in ("web", "app"):
-        raise MessageError("invalid_message_spec", "kind must be post, comment or reply; protocol must be web or app")
+    if kind not in ("post", "comment", "reply") or protocol != "web":
+        raise MessageError("invalid_message_spec", "kind must be post, comment or reply; protocol must be web")
     allowed = {"schema_version", "kind", "content", "target"} | (POST_FIELDS if kind == "post" else set())
     if set(spec) - allowed:
         raise MessageError("invalid_message_spec", "message spec contains unsupported fields")
@@ -292,7 +292,7 @@ def compose(spec, data_dir, *, protocol="web", catalog=None):
         native_materials.append({key: item[key] for key in material_keys})
     catalog_fingerprint = _hash({"source": {key: info["source"][key] for key in ("js_sha256", "css_sha256")},
                                  "materials": native_materials})
-    renderer = RENDERER_VERSION + ":creator-post-v1" if kind == "post" and protocol == "web" else RENDERER_VERSION
+    renderer = RENDERER_VERSION + ":creator-post-v1" if kind == "post" else RENDERER_VERSION
     identity = {"spec": canonical, "protocol": protocol, "catalog_version": info["catalog_version"],
                 "catalog_fingerprint": catalog_fingerprint, "renderer_version": renderer, "image_hashes": image_hashes}
     local_images = {asset["id"]: Path(asset["file"]).resolve().as_uri() for asset in assets}
@@ -353,7 +353,7 @@ def send(client, prepared, data_dir, operation_id, *, confirm=False, public=Fals
     journal = Journal(Path(data_dir))
     if kind == "post":
         options = _post_options(current["spec"])
-        if public and client.config.protocol_mode == "web" and not options.get("topic_ids"):
+        if public and not options.get("topic_ids"):
             raise MessageError("post_community_required", "public Web posts require topic_ids from creator-options")
         if options.get("edit_link_id"):
             client._assert_own_post(options["edit_link_id"])

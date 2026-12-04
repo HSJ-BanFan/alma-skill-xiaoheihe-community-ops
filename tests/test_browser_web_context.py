@@ -36,7 +36,7 @@ class WebsiteWebContextTests(unittest.TestCase):
             origin="https://creator.xiaoheihe.cn"), risk_token="synthetic-web-risk-only")
         self.store = self.stack.enter_context(synthetic_store(self.root))
         self.store.add("Synthetic", identity="12345")
-        self.store.set_risk_token("Synthetic", "synthetic-app-risk-only")
+        self.store.set_risk_token("Synthetic", "synthetic-legacy-web-risk-only")
         self.store.save_login("Synthetic", pkey="synthetic-web-session-only", identity="12345",
                               expected_revision=self.store.get("Synthetic").revision,
                               protocol_mode="web", web_context=self.context)
@@ -89,13 +89,13 @@ class WebsiteWebContextTests(unittest.TestCase):
         self.assertIn("pkey=synthetic-web-session-only", cookie)
         self.assertIn("user_pkey=synthetic-web-session-only", cookie)
         self.assertIn("x_xhh_tokenid=synthetic-web-risk-only", cookie)
-        self.assertNotIn("synthetic-app-risk-only", cookie)
+        self.assertNotIn("synthetic-legacy-web-risk-only", cookie)
         self.assertNotIn("synthetic-web-session-only", output)
         self.assertNotIn("synthetic-web-risk-only", output)
 
     def test_website_selected_client_matches_transport_and_uses_one_budget_request(self):
         selected = XhhClient(self.store.get_config("Synthetic", protocol="web"))
-        primary = XhhClient(XhhConfig(pkey="synthetic-app-only", heybox_id="999", protocol_mode="app"))
+        primary = XhhClient(XhhConfig(pkey="synthetic-other-web-only", heybox_id="999", protocol_mode="web"))
         query = {"link_id": "501", "page": "2", "limit": "10", "sort_filter": "time_desc"}
         budget = Budget(requests=2, seconds=10)
         reader = Browser(primary)

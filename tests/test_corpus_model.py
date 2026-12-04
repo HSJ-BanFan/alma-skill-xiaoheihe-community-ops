@@ -26,7 +26,7 @@ MANIFEST = {
     "schema_version": 1,
     "run_id": "corpus-one",
     "account": {"alias": "fixture", "uid": "101"},
-    "reader": {"protocol": "app", "page_size": 5},
+    "reader": {"protocol": "web", "page_size": 5},
     "limits": {"requests": 8, "seconds": 30, "unique_records": 20},
     "queries": [
         {
@@ -104,7 +104,7 @@ class CorpusModelTests(unittest.TestCase):
 
     def test_reader_order_is_not_part_of_the_page_read_contract(self):
         value = json.loads(json.dumps(MANIFEST))
-        value["reader"]["order"] = ["native"]
+        value["reader"]["order"] = ["website"]
         with self.assertRaises(XhhConfigError):
             CorpusManifest.from_value(value)
 
@@ -116,9 +116,9 @@ class CorpusModelTests(unittest.TestCase):
             "run_id": "corpus-one",
             "account": {"alias": "fixture", "uid": "101"},
             "reader": {
-                "protocol": "app",
+                "protocol": "web",
                 "page_size": 5,
-                "order": ["native"],
+                "order": ["website"],
             },
             "limits": {"requests": 8, "seconds": 86400, "unique_records": 20},
             "queries": json.loads(json.dumps(MANIFEST["queries"])),

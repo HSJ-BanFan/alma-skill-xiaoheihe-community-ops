@@ -13,7 +13,7 @@
 | 真实 CLI 入口等价 | `pyproject.toml`、`tests/test_packaging.py:equivalent_smoke` | 安装环境的 `xhh` 与 `scripts/xhh.py` 退出码/JSON 一致，入口绝对位置及源码字节核验，零离线状态写入 |
 | 负向控制 | `tests/test_packaging.py`、`tests/test_environment_manifest.py` | 缺失/损坏文件、非法路径、重复及特殊成员、元数据/RECORD 篡改、launcher 损坏和包外运行时注入被拒绝 |
 
-便携脚本使用 `FIXTURE_TEST_TIMEOUT_SECONDS` 给内部全套测试有界预算，当前为 900 秒，适配包含重复隔离安装的 700 多项测试。外层 runner 要为源码复制、构建/安装及内部测试预留额外时间。超时保存错误和退出码，不能记录为通过。
+便携脚本使用 `FIXTURE_TEST_TIMEOUT_SECONDS` 给内部全套测试有界预算，当前为 900 秒，覆盖包含重复隔离安装的完整测试套件；纯 Web 收敛后规模以本次实际运行数量为准。外层 runner 要为源码复制、构建/安装及内部测试预留额外时间。超时保存错误和退出码，不能记录为通过。
 
 需要单独定位打包失败时运行：
 

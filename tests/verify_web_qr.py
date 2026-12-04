@@ -53,9 +53,9 @@ def child(args):
         if args.phase in {"cli-login", "sdk-login"}:
             if args.phase == "cli-login":
                 store.add("Synthetic", identity=uid)
-                store.save_login("Synthetic", pkey="synthetic-app-session-only", identity=uid,
-                    expected_revision=store.get("Synthetic").revision, protocol_mode="app")
-                store.set_risk_token("Synthetic", "synthetic-app-risk-only")
+                store.save_login("Synthetic", pkey="synthetic-old-web-session-only", identity=uid,
+                    expected_revision=store.get("Synthetic").revision, protocol_mode="web")
+                store.set_risk_token("Synthetic", "synthetic-legacy-web-risk-only")
             private = root / "private-context.json"
             private.write_text(json.dumps(context().to_dict()))
             private.chmod(0o600)
@@ -93,9 +93,7 @@ def child(args):
             config = store.get_config("Synthetic", protocol="web")
             assert config.web_context == context() and config.pkey == pkey
             assert config.risk_token == context().risk_token
-            app = store.get_config("Synthetic", protocol="app")
-            assert app.pkey == "synthetic-app-session-only" and app.risk_token == "synthetic-app-risk-only"
-            assert store.get("Synthetic").risk_token == "synthetic-app-risk-only"
+            assert store.get("Synthetic").risk_token == context().risk_token
             saved = root / "private-sdk-config.json"
             config.save(saved)
             config = XhhConfig.from_file(saved)
@@ -108,7 +106,7 @@ def child(args):
                 assert context().public.device_id in request.full_url
                 assert "_rnd=" not in request.full_url
                 assert context().risk_token in request.get_header("Cookie")
-                assert "synthetic-app-risk-only" not in request.get_header("Cookie")
+                assert "synthetic-legacy-web-risk-only" not in request.get_header("Cookie")
         assert not (root / "unused-default-state").exists()
     print(json.dumps({"ok": True, "phase": args.phase, "installed": args.installed,
                       "real_authentication": False, "native_vault": False, "real_account_access": False}))

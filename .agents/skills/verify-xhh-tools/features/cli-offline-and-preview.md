@@ -37,7 +37,7 @@ Markdown 负向输入为：
 ## 执行与断言
 
 1. 执行 `python -I -X utf8 -S scripts/xhh.py --help`。退出码为 `0`，帮助列出 `preview-post` 与 `comment`。
-2. 执行 `python -I -X utf8 -S scripts/xhh.py --protocol web doctor --offline`。退出码为 `0`，`signer_ready: true`、`java_required: false`、`account_checked: false`、`signer_executed: false`。
+2. 执行 `python -I -X utf8 -S scripts/xhh.py --protocol web doctor --offline`。退出码为 `0`，`signer_ready: true`、`account_checked: false`、`signer_executed: false`。
 3. 执行 `python -I -X utf8 -S scripts/xhh.py describe`。退出码为 `0`，`data.commands` 含 `compose`，`data.schema_lookup` 指向 `describe --command <name>`。
 4. 对 text 与 html 文件分别执行 `python -I -X utf8 -S scripts/xhh.py --data-dir "<ISOLATED_DATA_PATH>" preview-post "<SPEC_JSON>"`。退出码为 `0`，JSON `ok: true`。
 5. 解析 text 结果的 `data.payload.text`，首块为 `{"type":"text","text":"第一行\n第二行"}`。HTML 结果的 `data.payload.text` 保留 `<p>已有 HTML</p>`。
@@ -45,4 +45,4 @@ Markdown 负向输入为：
 7. 用同一命令处理 Markdown 负向输入。`-S` 屏蔽已安装的可选格式依赖，预期退出码为 `1`、JSON `ok: false`，`error.message` 指向 `requirements-formatting.txt`。
 8. 核对状态路径仍不存在，文件数为 `0`。预览输出只保存到仓外日志，不进入账号状态存储。
 
-Doctor 的输出是离线运行条件，帖子预览是准备阶段载荷。两者不证明真实登录、发帖、公开可见性或 App 签名器在线调用。
+Doctor 的输出是离线运行条件，帖子预览是准备阶段载荷。两者不证明真实登录、发帖、公开可见性或 其他线上能力。

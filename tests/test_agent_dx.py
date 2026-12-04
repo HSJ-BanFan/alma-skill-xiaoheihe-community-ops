@@ -142,11 +142,28 @@ class AgentDXTests(unittest.TestCase):
             self.assertFalse(self.data.exists())
         self.assertEqual(self.invoke("emojis", "search", "doge")[0], 0)
         self.assertFalse(self.data.exists())
-        self.assertEqual(self.invoke("--protocol", "app", "hot")[0], 1)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            self.invoke("--protocol", "app", "hot")
+        self.assertEqual(error.exception.code, 2)
 
     def test_unauthed_record_does_not_silently_fall_back_to_public(self):
         self.seed(session=False)
         self.assertEqual(self.invoke("hot")[1]["error"]["code"], "account_selection_required")
+
+    def test_optional_web_protocol_preserves_public_post_and_account_selection(self):
+        for prefix in ([], ["--protocol", "web"]):
+            args = xhh.parser().parse_args(["--data-dir", str(self.data), *prefix, "post", "501"])
+            config = xhh.load_config(args)
+            self.assertTrue(config.extra["public_reader"])
+            self.assertEqual(config.protocol_mode, "web")
+            self.assertFalse(self.data.exists())
+        self.seed()
+        for prefix in ([], ["--protocol", "web"]):
+            args = xhh.parser().parse_args(["--data-dir", str(self.data), *prefix, "post", "501"])
+            config = xhh.load_config(args)
+            self.assertEqual(args.account, "Synthetic")
+            self.assertTrue(config.extra["account_selected"]["auto_selected"])
+            self.assertEqual(config.heybox_id, "101")
 
     def test_public_cli_runs_the_real_web_signer_against_synthetic_get_responses(self):
         from urllib.parse import urlsplit

@@ -69,7 +69,7 @@ class ReaderFollowupTests(CommandTests):
         with patch("browser.read_http", side_effect=public_get), \
                 patch("operations.verify_identity", side_effect=AssertionError("identity request")), \
                 patch("xhh.AccountStore", side_effect=AssertionError("account access")), \
-                patch("xhh_sdk.transport.Signer", side_effect=AssertionError("signer access")):
+                patch("xhh_sdk.transport.sign_web_request", side_effect=AssertionError("signer access")):
             for arguments in (
                 ["post", "123", "--reader", "html", "--requests", "1", "--snapshot", "public"],
                 ["post", "123", "--reader", "html", "--requests", "1", "--since", "public"],
@@ -88,35 +88,6 @@ class ReaderFollowupTests(CommandTests):
             self.assertIsNone(request.get_header("Cookie"))
             self.assertIsNone(request.get_header("Authorization"))
 
-    def test_post_raw_survives_cli_but_does_not_change_snapshot(self):
-        for reader, public in (("native", False), ("html", True)):
-            with self.subTest(reader=reader):
-                name = "raw-" + reader
-                payload = {"status": "ok", "result": {"link": {
-                    "id": "123", "text": "body", "is_full_text": 1,
-                }}, "transport_nonce": "first"}
-                html = b"<article>body</article><!-- first transport -->"
-                with patch("browser.read_http", side_effect=lambda *args, **kwargs: html):
-                    code, first, _ = self.run_cli(
-                        ["post", "123", "--reader", reader, "--raw", "--snapshot", name],
-                        lambda *args: payload, public=public)
-                    self.assertEqual(code, 0, first)
-                    self.assertTrue(first["data"]["raw_responses"])
-                    payload["transport_nonce"] = "second"
-                    html = b"<article>body</article><!-- second transport -->"
-                    code, second, _ = self.run_cli(
-                        ["post", "123", "--reader", reader, "--raw", "--since", name],
-                        lambda *args: payload, public=public)
-                    self.assertEqual(code, 0, second)
-                    self.assertNotEqual(first["data"]["raw_responses"], second["data"]["raw_responses"])
-                    self.assertEqual(second["coverage"]["delta"]["changed"], [])
-                    self.assertEqual(second["coverage"]["delta"]["unchanged"], ["123"])
-                    code, clean, _ = self.run_cli(
-                        ["post", "123", "--reader", reader, "--since", name],
-                        lambda *args: payload, public=public)
-                    self.assertEqual(code, 0, clean)
-                    self.assertNotIn("raw_responses", clean["data"])
-                    self.assertEqual(clean["coverage"]["delta"]["unchanged"], ["123"])
 
     def test_legacy_budget_diagnostic_replays_partial_with_resume(self):
         for reason in ("page_budget", "request_budget", "time_budget", "item_budget"):

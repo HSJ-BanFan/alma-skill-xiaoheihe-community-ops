@@ -30,7 +30,7 @@ MANIFEST = {
     "schema_version": 1,
     "run_id": "page-run",
     "account": {"alias": "fixture", "uid": "101"},
-    "reader": {"protocol": "app", "page_size": 5},
+    "reader": {"protocol": "web", "page_size": 5},
     "limits": {"requests": 10, "seconds": 30, "unique_records": 20},
     "queries": [{
         "query_id": "feed-one",
@@ -45,7 +45,7 @@ MANIFEST = {
 class PageClient:
     def __init__(self):
         self.config = XhhConfig(
-            pkey="fixture", heybox_id="101", protocol_mode="app")
+            pkey="fixture", heybox_id="101", protocol_mode="web")
         self.transport = self
         self.calls = []
 
@@ -95,7 +95,7 @@ class CorpusPageTests(unittest.TestCase):
             coverage=result_coverage,
             evidence=(PageEvidence(
                 route="/bbs/app/topic/feeds",
-                protocol="app",
+                protocol="web",
                 observed_at=1.0,
                 configured_uid="101",
                 identity_verified=True,
@@ -141,7 +141,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         self.store.settle_attempt(lease, token, success=True)
@@ -239,7 +239,7 @@ class CorpusPageTests(unittest.TestCase):
                 query_id=query.query_id,
                 frame_key=key,
                 role="page",
-                protocol="app",
+                protocol="web",
                 invocation_limit=lease["request_limit"],
             )
             delivery = self.store.commit_page(
@@ -270,7 +270,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         base = self._page_result([])
@@ -339,7 +339,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         delivery = self.store.commit_page(
@@ -374,7 +374,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         content = {"id": "8", "title": "stage-sentinel"}
@@ -476,7 +476,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         self.store.settle_attempt(lease, token, success=True)
@@ -519,7 +519,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         delivery = self.store.commit_page(
@@ -561,7 +561,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         delivery = self.store.commit_page(
@@ -639,7 +639,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         delivery = self.store.commit_page(
@@ -678,7 +678,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         delivery = self.store.commit_page(
@@ -730,7 +730,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=first["request_limit"],
         )
         page = self._page_result(contents)
@@ -775,7 +775,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=first["request_limit"],
         )
         delivery = store.commit_page(first, query.query_id, token,
@@ -835,7 +835,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         delivery = self.store.commit_page(
@@ -871,7 +871,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         content = {"id": "1", "title": "one"}
@@ -886,7 +886,7 @@ class CorpusPageTests(unittest.TestCase):
             coverage=coverage(
                 {"has_more": False}, count=1, position=0),
             evidence=(PageEvidence(
-                "/bbs/app/topic/feeds", "app", 1.0, "101", True,
+                "/bbs/app/topic/feeds", "web", 1.0, "101", True,
                 "session-one"),),
             current_position=current,
             next_position=None,
@@ -916,7 +916,7 @@ class CorpusPageTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         self.store.settle_attempt(lease, token, success=True)

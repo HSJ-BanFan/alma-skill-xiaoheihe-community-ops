@@ -382,7 +382,7 @@ def equivalent_smoke(root, console, site, work, *, installed_entry=None):
             assert right["ok"] and right["coverage"]["network"] == "not_used"
             assert set(right) == {"version", "ok", "kind", "data", "coverage", "error"}
         if arguments[0] == "--protocol":
-            assert right["signer_ready"] and not right["java_required"]
+            assert right["signer_ready"]
             assert not right["account_checked"] and not right["signer_executed"]
     assert not data.exists(), "offline commands wrote state"
     return {"calls": len(cases), "exit_codes_and_json_equal": True,

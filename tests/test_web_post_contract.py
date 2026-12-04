@@ -224,54 +224,7 @@ class WebPostContractTests(unittest.TestCase):
                 self.assertIsNone(getattr(caught.exception, "diagnostic", None))
                 self.response = {"status": "ok", "result": {"link_id": "801"}}
 
-    def test_app_wire_and_nested_only_receipts_are_unchanged(self):
-        config = XhhConfig(pkey="synthetic-session", heybox_id="101", protocol_mode="app")
-        signer = SimpleNamespace(sign=lambda path: {"path": path, **QUAD})
-        transport = Transport(config, signer=signer)
-        payload = {"text": BODY, "draft": "1"}
-        for body in (None, payload):
-            transport.signed_request(POST_ROUTE, query={"h_src": ""}, payload=body)
-            request = self.requests[-1]
-            expected = {"os_type": "Android", "x_os_type": "Android", "x_client_type": "mobile",
-                "os_version": "14", "version": QUAD["version"], "build": "1093", "channel": "heybox_google",
-                "x_app": "heybox", "time_zone": "Asia/Shanghai", "dw": "360", "netmode": "wifi",
-                "imei": config.imei, "device_info": config.device_info, "heybox_id": "101", **QUAD, "h_src": ""}
-            self.assertEqual(parse_qs(urlsplit(request.full_url).query, keep_blank_values=True),
-                             {key: [value] for key, value in expected.items()})
-            self.assertEqual(request.data, urlencode(body).encode("utf-8") if body else None)
-            self.assertEqual(request.get_header("Cookie"), config.cookie_app)
-        self.response = {"status": "failed", "msg": "缺失参数"}
-        with self.assertRaises(XhhAPIError) as caught:
-            transport.signed_request(POST_ROUTE, payload=payload)
-        self.assertIsNone(getattr(caught.exception, "diagnostic", None))
-        self.response = {"status": "ok", "result": {}}
-        upload_path = "/bbs/app/api/qcloud/cos/upload/info/v2"
-        transport.web_request(upload_path, payload)
-        request = self.requests[-1]
-        self.assertEqual(request.full_url, config.api_base + upload_path)
-        self.assertEqual(request.get_method(), "POST")
-        self.assertEqual(request.data, urlencode(payload).encode("utf-8"))
-        self.assertEqual(request.get_header("Cookie"), config.cookie_web)
-        client = XhhClient(config)
-        client.transport = transport
-        self.response = {"status": "ok", "link_id": False, "result": {"link_id": "801"}}
-        self.assertEqual(client.publish(Post(content="synthetic"), upload_local=False)["link_id"], "801")
-        for response in ({"status": "ok", "link_id": "801", "result": {}},
-                         {"status": "ok", "link_id": "801"},
-                         {"status": "ok", "result": {"link_id": True}}):
-            self.response = response
-            with self.assertRaises(XhhAPIError):
-                client.publish(Post(content="synthetic"), upload_local=False)
 
-    def test_protected_query_overrides_fail_before_dispatch_or_signing(self):
-        for mode in ("web", "app"):
-            config = XhhConfig(pkey="synthetic-session", heybox_id="101", protocol_mode=mode)
-            transport = Transport(config)
-            for key in ("_rnd", "_time", "nonce", "hkey", "heybox_id", "pkey", "x_pkey", "imei", "device_info"):
-                with self.subTest(mode=mode, key=key), self.assertRaises(XhhConfigError):
-                    transport.signed_request(POST_ROUTE, query={key: "synthetic-override"}, payload={"text": BODY})
-        self.assertEqual(self.requests, [])
-        self.sign.assert_not_called()
 
     def test_web_receipts_accept_top_or_nested_and_reject_invalid_or_conflicting_ids(self):
         client = XhhClient(self.config)

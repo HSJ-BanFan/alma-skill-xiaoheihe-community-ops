@@ -59,7 +59,6 @@ class ReaderSpec:
 
 
 READER_SPECS = (
-    ReaderSpec("native", "app", "/bbs/app/link/tree"),
     ReaderSpec("website", "web", "/bbs/app/link/tree"),
     ReaderSpec("html", "public", "/app/bbs/link/{post_id}"),
 )
@@ -369,7 +368,7 @@ def register(commands):
             parser.add_argument("--offset", type=int, default=0)
             parser.add_argument("--limit", type=bounded, default=20)
         elif name == "games":
-            parser.add_argument("action", choices=("search", "recommended", "similar", "info"))
+            parser.add_argument("action", choices=("search", "recommended", "similar"))
             parser.add_argument("target", nargs="?")
             parser.add_argument("--offset", type=int, default=0)
             parser.add_argument("--limit", type=bounded, default=20)
@@ -525,116 +524,8 @@ def game(raw):
     }
 
 
-GAME_RELATION_GROUPS = ("morelike", "similar_games", "publisher_games")
 
 
-def game_detail(result, target, evidence):
-    identities = [identifier(result[key]) for key in ("steam_appid", "appid")
-                  if key in result]
-    if not identities or any(identity != target for identity in identities):
-        raise XhhConfigError("returned game identity does not match requested Steam app ID")
-    detail = game(result)
-    detail["steam_app_id"] = identifier(result.get("steam_appid"))
-    detail["description"] = detail["description"] or result.get("about_the_game")
-    gaps, invalid = [], 0
-    topic = result.get("topic_detail")
-    community = None
-    if isinstance(topic, dict) and identifier(topic.get("topic_id")):
-        nested_game = topic.get("game")
-        app_ids = nested_game.get("app_id") if isinstance(nested_game, dict) else None
-        app_ids = app_ids if isinstance(app_ids, list) else [app_ids]
-        forum = truth(result.get("has_bbs", topic.get("has_bbs")))
-        community = {
-            "id": identifier(topic["topic_id"]),
-            "name": topic.get("name") or topic.get("topic_name"),
-            "icon_url": (topic.get("icon_url") or topic.get("icon")
-                         or topic.get("pic_url") or topic.get("small_pic_url")),
-            "forum_available": forum,
-            "game_ids": list(dict.fromkeys(uid for value in app_ids
-                                           if (uid := identifier(value)))),
-            "navigation": {"feed": {"command": "feed", "topic_id": identifier(topic["topic_id"])}
-                           if forum is True else None},
-        }
-    else:
-        gaps.append("community_not_returned" if "topic_detail" not in result
-                    else "invalid_community")
-        if "topic_detail" in result:
-            invalid += 1
-    detail["navigation"] = {
-        "info": {"command": "games info", "steam_app_id": target},
-        "feed": community["navigation"]["feed"] if community else None,
-        "similar_games": {"command": "games similar", "game_id": detail["id"]},
-    }
-    related, groups = {}, {}
-    for key in GAME_RELATION_GROUPS:
-        if key not in result:
-            groups[key] = {"status": "not_returned", "returned": None,
-                           "valid": None, "invalid": None}
-            gaps.append(f"{key}_not_returned")
-            continue
-        records = result[key]
-        if not isinstance(records, list):
-            groups[key] = {"status": "observed_with_invalid", "returned": 0,
-                           "valid": 0, "invalid": 1}
-            gaps.append(f"invalid_{key}_shape")
-            invalid += 1
-            continue
-        rejected = 0
-        for record in records:
-            try:
-                item = game(record)
-            except (XhhConfigError, TypeError, ValueError):
-                rejected += 1
-                continue
-            uid = item["id"]
-            if uid in related:
-                memberships = related[uid]["relations"]
-                item = enrich_observation(related[uid], {
-                    field: value for field, value in item.items()
-                    if value is not None and value != []
-                })
-            else:
-                memberships = []
-            item["relations"] = memberships + ([key] if key not in memberships else [])
-            related[uid] = item
-        groups[key] = {
-            "status": ("observed_with_invalid" if rejected else
-                       "observed" if records else "observed_empty"),
-            "returned": len(records), "valid": len(records) - rejected,
-            "invalid": rejected,
-        }
-        invalid += rejected
-        if rejected:
-            gaps.append(f"invalid_{key}_records")
-    menus = []
-    menu_entries = result.get("menu_v2", [])
-    if not isinstance(menu_entries, list):
-        gaps.append("invalid_menu_v2_shape")
-        invalid += 1
-        menu_entries = []
-    for entry in menu_entries:
-        if isinstance(entry, dict):
-            menus.append({
-                "key": entry.get("key") or entry.get("uidsl_key"),
-                "title": entry.get("title") or entry.get("name"),
-                "type": entry.get("type"),
-                "protocol": entry.get("protocol") or entry.get("prot"),
-                "value": entry.get("value"),
-                "parameters": next((
-                    entry.get(key) for key in ("uidsl_params", "parameters", "params")
-                    if entry.get(key) is not None
-                ), None),
-            })
-        else:
-            if "invalid_menu_v2_records" not in gaps:
-                gaps.append("invalid_menu_v2_records")
-            invalid += 1
-    return {
-        "game": detail, "community": community,
-        "related_games": list(related.values()), "relation_groups": groups,
-        "menus": menus, "source": evidence,
-    }, {"completion": "complete", "full_history": False, "gaps": gaps,
-        "invalid": invalid, "excluded": invalid}
 
 
 def discovery_user(raw, catalog=None):
@@ -1000,7 +891,7 @@ class Browser:
                      args.hot_words or args.suggest)
                  or args.command == "user" and args.view in ("posts", "followers", "following")
                  or args.command == "hashtags" and args.action == "links"
-                 or args.command == "games" and args.action != "info"
+                 or args.command == "games"
                  or args.command == "favourites" and args.action == "posts")
         if not paged and (args.pages != 1 or args.resume):
             raise XhhConfigError("this command returns one resource; pages/resume are not applicable")
@@ -1308,11 +1199,6 @@ class Browser:
         evidence["reader"] = "website"
         return raw, result_object(raw), evidence
 
-    def native(self, query, budget, *, client=None):
-        raw, result, evidence = self.fetch(
-            "/bbs/app/link/tree", query, budget, client=client)
-        evidence["reader"] = "native"
-        return raw, result, evidence
 
     def public_html(self, post_id, budget):
         route = "/app/bbs/link/" + post_id
@@ -1435,13 +1321,6 @@ class Browser:
             error.raw_response = raw
             raise
 
-    def _read_native_post(self, args, budget):
-        query = {"link_id": args.link_id, "page": str(args.page),
-                 "limit": str(args.limit), "sort_filter": args.sort}
-        raw, result, evidence = self.native(
-            query, budget, client=self._reader_client("app"))
-        return self._platform_post_document(
-            result, evidence, raw), raw
 
     def _read_website_post(self, args, budget):
         query = {"link_id": args.link_id, "page": str(args.page),
@@ -1456,7 +1335,6 @@ class Browser:
 
     def _reader_specs(self):
         handlers = {
-            "native": self._read_native_post,
             "website": self._read_website_post,
             "html": self._read_html_post,
         }
@@ -1465,40 +1343,18 @@ class Browser:
             for reader, spec in READERS.items()
         }
 
+
     def _reader_plan(self, args):
         specs = self._reader_specs()
         if args.reader != "auto":
             spec = specs[args.reader]
-            if spec.protocol == "public":
-                if args.protocol:
-                    raise XhhConfigError(
-                        "the html reader is public and cannot use --protocol")
-            else:
-                if args.protocol and args.protocol != spec.protocol:
-                    raise XhhConfigError(
-                        f"{spec.reader} reader requires the {spec.protocol} protocol")
-                self._reader_client(spec.protocol)
+            if spec.protocol == "web":
+                self._reader_client("web")
             return [spec]
-
-        protocols = (args.protocol,) if args.protocol else ("app", "web")
+        client = self.clients.get("web")
         plan = []
-        for protocol in protocols:
-            client = self.clients.get(protocol)
-            if (
-                    client is not None
-                    and client.config.protocol_mode == protocol
-                    and not (
-                        getattr(client.config, "extra", None) or {}
-                    ).get("public_reader")):
-                plan.append(
-                    specs["native"] if protocol == "app" else specs["website"])
-        if not plan and args.protocol:
-            selected = args.protocol or "app/web"
-            raise XhhConfigError(
-                f"auto reader has no available {selected} session",
-                code=f"{args.protocol}_session_missing"
-                if args.protocol else "session_missing",
-            )
+        if client is not None and not (client.config.extra or {}).get("public_reader"):
+            plan.append(specs["website"])
         plan.append(specs["html"])
         return plan
 
@@ -1543,16 +1399,7 @@ class Browser:
 
     def _profile_relationship(self, user_id, user):
         follow_status = user.get("follow_status")
-        current_user_follows_target = (
-            follow_status
-            if (
-                self.client.config.protocol_mode == "app"
-                and user_id != str(self.client.config.heybox_id)
-                and type(follow_status) is int
-                and follow_status in (0, 1)
-            )
-            else None
-        )
+        current_user_follows_target = None
         return {
             "current_user_follows_target": (
                 bool(current_user_follows_target)
@@ -1754,7 +1601,7 @@ class Browser:
             if errors:
                 raise errors[-1]
             raise XhhConfigError(
-                "no reader is available; store an App or Web session")
+                "no reader is available; use a Web session or public HTML")
         selected_index, selected = max(
             enumerate(documents),
             key=lambda pair: (self._reader_score(pair[1]), -pair[0]),
@@ -2045,22 +1892,6 @@ class Browser:
                 scope.update(invalid=invalid)
                 scope["contract_evidence"] = (
                     "implemented_contract_not_functionally_verified")
-        elif args.command == "games" and args.action == "info":
-            if not identifier(args.target):
-                raise XhhConfigError("games info requires a numeric Steam app ID")
-            if self.client.config.protocol_mode != "app":
-                raise XhhConfigError("games info requires App protocol; select --protocol app")
-            raw = None
-            try:
-                raw, result, evidence = self.fetch(
-                    "/game/get_game_detail", {"appid": args.target}, budget)
-                data, scope = game_detail(result, args.target, evidence)
-            except (XhhError, TypeError, ValueError) as error:
-                if args.raw:
-                    raw = getattr(error, "raw_response", raw)
-                    if raw is not None:
-                        error.partial_data = {"raw_pages": [raw]}
-                raise
         elif args.command == "games":
             if args.offset < 0:
                 raise XhhConfigError("offset must be nonnegative")

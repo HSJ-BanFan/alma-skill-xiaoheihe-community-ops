@@ -5,9 +5,8 @@ import json
 from importlib.resources import files
 
 
-def select(*, search: str = "", route: str | None = None, group: bool = False) -> dict:
+def select(*, search: str = "", route: str | None = None, ) -> dict:
     data = json.loads(files("xhh_sdk").joinpath("api_catalog.json").read_text(encoding="utf-8"))
-    group_rows = data.get("group_routes", [])
     if route is not None:
         normalized = route.rstrip("/")
         data["routes"] = [r for r in data["routes"] if r["route"] == normalized]
@@ -15,19 +14,13 @@ def select(*, search: str = "", route: str | None = None, group: bool = False) -
                                    if r["route"] == normalized]
         data["commands"] = [c for c in data.get("commands", [])
                             if normalized in c.get("routes", [])]
-        data["group_routes"] = [r for r in group_rows if r["route"] == normalized]
-        if (not data["routes"] and not data["review_required"] and not data["commands"]
-                and not data["group_routes"]):
+        if (not data["routes"] and not data["review_required"] and not data["commands"]):
             raise ValueError(f"route not found in catalog: {route}")
     elif search:
         needle = search.casefold()
-        for key in ("routes", "commands", "review_required", "group_routes"):
+        for key in ("routes", "commands", "review_required"):
             data[key] = [r for r in data.get(key, [])
                          if needle in json.dumps(r, ensure_ascii=False).casefold()]
-    elif group:
-        data["routes"] = []
-    else:
-        data["group_routes"] = []
     return data
 
 
@@ -52,11 +45,4 @@ def display(data: dict) -> str:
     if data.get("commands"):
         lines.append("CLI commands:")
         lines.extend(json.dumps(row, ensure_ascii=False) for row in data["commands"])
-    if data.get("group_routes"):
-        lines.append("App-only group/community routes (not in the generic GET allowlist):")
-        for row in data["group_routes"]:
-            lines.append(f"{row['route']} [{row['method']}/{row['classification']}] "
-                         f"{row['purpose']} gate={row['callable']}")
-            if row.get("live_probe"):
-                lines.append("  live: " + json.dumps(row["live_probe"], ensure_ascii=False))
     return "\n".join(lines)

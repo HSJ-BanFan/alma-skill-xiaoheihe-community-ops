@@ -23,8 +23,8 @@ def infer(args):
         args.account = alias
         config.extra["account_selected"] = {"alias": alias, "auto_selected": True, "basis": "locally_loadable_session"}
         return config
-    public = args.command in PUBLIC_READS or (args.command == "post" and args.reader == "auto" and args.protocol is None)
-    if not accounts and public and args.protocol in (None, "web"):
+    public = args.command in PUBLIC_READS or (args.command == "post" and args.reader == "auto")
+    if not accounts and public:
         return XhhConfig(pkey="public-reader", heybox_id="0", protocol_mode="web",
                          extra={"public_reader": True, "account_selected": {"alias": None, "auto_selected": False, "public_reader": True}})
     error = XhhConfigError("Choose --account, --config or --env; aliases: "

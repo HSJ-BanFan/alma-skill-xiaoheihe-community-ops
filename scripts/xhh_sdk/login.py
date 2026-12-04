@@ -27,7 +27,6 @@ from .exceptions import (
     XhhRateLimitError,
     XhhTransportError,
 )
-from .secure_phone import normalize_phone
 
 SSO = "https://api.xiaoheihe.cn/account/wechat/login/v2/web_sso/"
 CALLBACK = "https://api.xiaoheihe.cn/account/wechat/login_redirect/v2/web_sso/"
@@ -292,17 +291,9 @@ def login_wechat_qr(*, expected_identity: str = "", timeout: float = 180) -> Log
 
 
 # ------------------------------------------------------------- app SMS login
-# The app signs its own login requests. These endpoints are the ones the APK
-# declares for phone login:
-#   POST /account/get_login_code/   form phone_num
-#   POST /account/login_code/       form phone_num, query code/is_new_device/referrer
-
-LOGIN_CODE_PATH = "/account/get_login_code/"
-LOGIN_VERIFY_PATH = "/account/login_code/"
 RISK_COOKIE = "x_xhh_tokenid"
 MAIN_SITE = "https://www.xiaoheihe.cn/"
 DEFAULT_BROWSER_PROFILE = Path.home() / ".xhh_sdk" / "browser-profile"
-_CODE = re.compile(r"\d{4,8}")
 
 
 def risk_token_from_cookies(cookies: Iterable[Mapping[str, object]]) -> str | None:
@@ -354,129 +345,3 @@ def capture_risk_token(*, profile: str | Path | None = None, browser_channel: st
     except Error:
         raise XhhConfigError(
             "browser failed to start; install the selected browser and retry") from None
-
-
-def _validate_phone(phone: str) -> str:
-    return normalize_phone(phone)
-
-
-def _signed_post(path: str, *, form: dict, query: dict | None = None, identity: str = "0",
-                 imei: str | None = None, device_info: str | None = None,
-                 signer_jar: str | None = None, signer_bundle: str | None = None,
-                 java: str = "java",
-                 timeout: float = 30.0,
-                 risk_token: str | None = None) -> tuple[dict, dict[str, str]]:
-    """Signed form POST without a session cookie; returns (body, cookies)."""
-    from .config import DEFAULT_DEVICE, XhhConfig
-    from .transport import Transport, _retry_after_seconds
-
-    config = XhhConfig(pkey=_NO_SESSION, heybox_id=str(identity),
-                       imei=imei or DEFAULT_DEVICE,
-                       device_info=device_info or imei or DEFAULT_DEVICE,
-                       signer_jar=signer_jar, signer_bundle=signer_bundle,
-                       java=java, timeout=timeout)
-    params = Transport(config)._app_query(path)
-    params.update(query or {})
-    url = config.api_base.rstrip("/") + path + "?" + urllib.parse.urlencode(params)
-    data = urllib.parse.urlencode(form).encode("utf-8")
-    request = urllib.request.Request(
-        url, data=data,
-        headers={"User-Agent": config.user_agent_app, "Referer": config.api_base + "/",
-                 "Accept": "application/json",
-                 "Content-Type": "application/x-www-form-urlencoded"}, method="POST")
-    if risk_token:
-        request.add_header("Cookie", f"x_xhh_tokenid={risk_token}")
-    jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            body = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        if error.code == 429:
-            raise XhhRateLimitError(
-                "platform throttled the login request",
-                code="rate_limited",
-                retry_after_seconds=_retry_after_seconds(error.headers),
-            ) from error
-        raise XhhAPIError(
-            f"login endpoint rejected the request: HTTP {error.code}",
-            status=f"HTTP_{error.code}",
-            path=path,
-        ) from error
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
-        raise XhhTransportError(
-            "login endpoint transport failed",
-        ) from error
-    if not isinstance(body, dict):
-        raise XhhConfigError("login endpoint returned an unexpected payload")
-    return body, {cookie.name: cookie.value for cookie in jar if cookie.value}
-
-
-def _require_ok(body: dict) -> None:
-    status = str(body.get("status") or "")
-    if status in ("ok", "success"):
-        return
-    message = re.sub(r"\s+", " ", str(body.get("msg") or ""))[:120]
-    normalized = status.casefold()
-    if normalized in {"show_captcha", "captcha", "verify_captcha"}:
-        raise XhhCaptchaError(
-            "platform requires interactive captcha verification",
-            code="captcha_required",
-        )
-    if normalized in {"http_429", "429"} or "发帖频率过快" in message:
-        raise XhhRateLimitError(
-            "platform throttled the login request",
-            code="rate_limited",
-        )
-    raise XhhConfigError("platform refused the login request")
-
-
-def session_from_response(body: dict, cookies: Mapping[str, str]) -> LoginResult:
-    """Accept the session from cookies or, failing that, from the response body."""
-    try:
-        return session_from_cookies(cookies)
-    except XhhConfigError:
-        pass
-    result = body.get("result")
-    if isinstance(result, dict):
-        user = result.get("user") if isinstance(result.get("user"), dict) else result
-        detail = user.get("account_detail") if isinstance(user.get("account_detail"), dict) else {}
-        values = {
-            "pkey": user.get("pkey") or user.get("user_pkey") or "",
-            "heybox_id": (user.get("heybox_id") or user.get("userid") or user.get("user_id")
-                          or detail.get("userid") or detail.get("heybox_id") or ""),
-        }
-        return session_from_cookies({k: str(v) for k, v in values.items() if v})
-    raise XhhConfigError("login response carried no usable session cookie")
-
-
-def _encrypted_phone(phone: str, country_code: str) -> str:
-    from .secure_phone import encrypt_phone
-
-    return encrypt_phone(country_code + phone)
-
-
-def login_sms_request(phone: str, *, country_code: str = "+86", **kwargs) -> dict:
-    """Ask the platform to send an SMS login code. This contacts the network."""
-    value = _validate_phone(phone)
-    body, _ = _signed_post(LOGIN_CODE_PATH,
-                           form={"phone_num": _encrypted_phone(value, country_code)}, **kwargs)
-    _require_ok(body)
-    return body
-
-
-def login_sms_verify(phone: str, code: str, *, expected_identity: str = "",
-                     is_new_device: str = "1", country_code: str = "+86", **kwargs) -> LoginResult:
-    """Exchange the SMS code for an app session."""
-    value = _validate_phone(phone)
-    sms_code = str(code).strip()
-    if not _CODE.fullmatch(sms_code):
-        raise XhhConfigError("verification code must be 4-8 digits")
-    body, cookies = _signed_post(
-        LOGIN_VERIFY_PATH, form={"phone_num": _encrypted_phone(value, country_code)},
-        query={"code": sms_code, "referrer": "", "is_new_device": is_new_device}, **kwargs)
-    _require_ok(body)
-    result = session_from_response(body, cookies)
-    if expected_identity and result.identity != expected_identity:
-        raise XhhConfigError("login identity does not match this account; retry")
-    return result

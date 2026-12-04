@@ -10,7 +10,6 @@ from enum import Enum
 from documents import integer, truth
 from xhh_sdk.exceptions import XhhBudgetError, XhhConfigError
 from xhh_sdk.transport import Transport
-from xhh_sdk.signer import Signer
 from network_io import read_http, NetworkDeadline, NetworkRequestLimit
 
 _BLOCK_CODES = frozenset({"captcha_required", "rate_limited"})
@@ -112,7 +111,6 @@ class Budget:
         transport = client.transport
         original_open = (getattr(transport, "_open", None)
                          if isinstance(transport, Transport) else None)
-        signer, signer_timeout = None, None
 
         def before_http(request):
             nonlocal wire_used
@@ -149,14 +147,6 @@ class Budget:
         try:
             if original_open is not None:
                 transport._open = before_http
-            if client.config.protocol_mode == "app" and isinstance(transport, Transport):
-                candidate = transport.signer
-                remaining = self.deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ReadLimit("time_budget")
-                if isinstance(candidate, Signer):
-                    signer, signer_timeout = candidate, candidate.timeout
-                    signer.timeout = min(signer_timeout, remaining)
             value = function()
             if time.monotonic() >= self.deadline:
                 raise ReadLimit("time_budget")
@@ -164,8 +154,6 @@ class Budget:
         finally:
             if original_open is not None:
                 transport._open = original_open
-            if signer_timeout is not None:
-                signer.timeout = signer_timeout
             client.config.timeout = original
 
     def call_wire(self, function):

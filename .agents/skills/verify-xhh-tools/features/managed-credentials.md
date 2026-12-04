@@ -19,7 +19,7 @@
 python -I -X utf8 tests/verify_credentials.py
 ```
 
-预期退出码 `0`、JSON `ok: true`、`native_vault: true`、`installed_and_standalone: true`、`concurrent_updates: 6`、`synthetic_vault_entries_removed: true`。脚本在系统 TEMP 中建立源码打包副本、真实安装环境和合成账号，核验大文档、App/Web 会话、修订号、六个并发进程和输出脱敏，最后删除合成安全存储条目与临时文件。Linux 原生安装环境明确继承已安装的可选依赖；无依赖安装由 portable 验证单独核对。错误只输出类型，凭据与原始 subprocess 错误不进入报告。
+预期退出码 `0`、JSON `ok: true`、`native_vault: true`、`installed_and_standalone: true`、`concurrent_updates: 6`、`synthetic_vault_entries_removed: true`。脚本在系统 TEMP 中建立源码打包副本、真实安装环境和合成账号，核验大文档、Web 会话、修订号、六个并发进程和输出脱敏，最后删除合成安全存储条目与临时文件。Linux 原生安装环境明确继承已安装的可选依赖；无依赖安装由 portable 验证单独核对。错误只输出类型，凭据与原始 subprocess 错误不进入报告。
 
 按实际 runner 的操作系统记录原生结果；一个 Windows 成功不能推导 macOS 或 Linux 成功。mock 单元测试、真实 POSIX 文件锁测试和真实系统安全存储验收分别报告。所有输入为合成数据，无平台登录、短信、网络请求或社交写入。Keychain 不确定发布及旧分块清理失败的恢复测试为模拟；真实系统的锁定和损坏情境不由上述成功 smoke 推导。
 

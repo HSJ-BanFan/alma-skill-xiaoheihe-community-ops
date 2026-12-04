@@ -14,4 +14,6 @@
 
 按验证 Skill 清除全部 `XHH_*` 和 `PYTHONPATH`，显式注入仓外空 `XHH_DATA_DIR`。运行上述真实测试及 full suite、portable、docs。runner 自身提供合成 HTTP handler 与合成安全后端，产品没有绕过身份或安全存储的测试开关。
 
-真实认证、TTL 单位、全新设备无头初始化和原生安全后端实测仍为 UNVERIFIED。本片没有迁移真实账号。根 AGENTS 缺口保持。
+真实认证、TTL 单位、全新设备无头初始化和跨系统原生安全后端实测仍为 UNVERIFIED。本片没有迁移真实账号。根 AGENTS 缺口保持。
+
+旧 schema 1～4 的 Web 会话与 context 保留性由 `tests/test_web_only_accounts.py` 验证，使用合成旧 App 字段并断言读取不改写库。旧 App-only 凭据不会转换成 Web。

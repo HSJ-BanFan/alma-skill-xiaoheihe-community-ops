@@ -57,11 +57,6 @@ class WebDeviceCookieTests(unittest.TestCase):
                 XhhConfig(pkey="fixture-session-only", heybox_id="101", protocol_mode="web",
                           risk_token=value).validate()
 
-    def test_no_device_cookie_and_app_cookie_preserve_existing_headers(self):
-        config = XhhConfig(pkey="fixture-session-only", heybox_id="101", protocol_mode="web")
-        self.assertNotIn("x_xhh_tokenid", config.cookie_web)
-        config.risk_token = "fixture-device-only"
-        self.assertNotIn("x_xhh_tokenid", config.cookie_app)
 
     def test_cli_errors_redact_session_and_device_credentials(self):
         error = {"message": "rejected fixture-session-only and fixture-device-only"}

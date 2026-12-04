@@ -1,11 +1,4 @@
-"""HTTP transport: explicit App/Web signing, session-aware uploads, and COS PUT.
-
-Three transports, matching the verified contract:
-
-* `signed_request` selects App or Web signing from the configured protocol.
-* `web_request` uses Creator signing for Web sessions and cookie-only App uploads.
-* `put_cos` — Tencent COS V5 signed PUT of the raw bytes.
-"""
+"""Python Web HTTP transport and authenticated COS uploads."""
 from __future__ import annotations
 
 import hashlib
@@ -32,7 +25,6 @@ from .exceptions import (
     XhhRateLimitError,
     XhhTransportError,
 )
-from .signer import Signer
 from .web_signer import sign_web_request, sign_web_nonbrowser
 
 _RATE_LIMIT_MARK = "发帖频率过快"
@@ -87,45 +79,14 @@ def cos_authorization(secret_id: str, secret_key: str, method: str, path: str,
 class Transport:
     """Owns the HTTP calls and the signer for one account."""
 
-    def __init__(self, config: XhhConfig, signer: Signer | None = None) -> None:
+
+    def __init__(self, config: XhhConfig) -> None:
         config.validate()
         self.config = config
-        self._signer = signer
 
-    @property
-    def signer(self) -> Signer:
-        """Resolve signer resources only when a signed operation needs them."""
-        if self._signer is None:
-            self._signer = Signer(
-                jar=self.config.signer_jar,
-                bundle=self.config.signer_bundle,
-                identity=self.config.heybox_id,
-                imei=self.config.imei,
-                device_info=self.config.device_info,
-                os_version=self.config.os_version,
-                app_version=self.config.app_version,
-                java=self.config.java,
-                timeout=max(60.0, self.config.timeout * 2),
-            )
-        return self._signer
 
-    @signer.setter
-    def signer(self, signer: Signer | None) -> None:
-        self._signer = signer
 
     # -- helpers -----------------------------------------------------------
-    def _app_query(self, path: str) -> dict:
-        sig = self.signer.sign(path)
-        return {
-            "os_type": "Android", "x_os_type": "Android",
-            "x_client_type": "mobile", "os_version": self.config.os_version,
-            "version": self.config.app_version, "build": "1093",
-            "channel": "heybox_google", "x_app": "heybox",
-            "time_zone": "Asia/Shanghai", "dw": "360", "netmode": "wifi",
-            "imei": self.config.imei, "device_info": self.config.device_info,
-            "heybox_id": self.config.heybox_id,
-            **{k: v for k, v in sig.items() if k != "path"},
-        }
 
     def _open(self, request: urllib.request.Request) -> bytes:
         try:
@@ -205,77 +166,17 @@ class Transport:
         return data
 
     # -- protocol selection ------------------------------------------------
+
     def signed_request(self, path: str, *, query: dict | None = None,
-                       payload: dict | None = None,
-                       extra_cookies: dict | None = None) -> dict:
-        """Use the selected protocol once, without cross-protocol retries."""
-        if self.config.protocol_mode == "web":
-            return self.web_signed_request(path, query=query, payload=payload,
-                                           extra_cookies=extra_cookies)
-        return self._app_signed_request(path, query=query, payload=payload,
-                                        extra_cookies=extra_cookies)
+                       payload: dict | None = None, extra_cookies: dict | None = None) -> dict:
+        return self.web_signed_request(path, query=query, payload=payload, extra_cookies=extra_cookies)
 
-    # -- app (signed) ------------------------------------------------------
-    def _app_signed_request(self, path: str, *, query: dict | None = None,
-                            payload: dict | None = None,
-                            extra_cookies: dict | None = None) -> dict:
-        """Signed GET (payload None) or POST (form-encoded payload).
-
-        ``extra_cookies`` adds device-context cookies the Android client also
-        sends, notably ``x_xhh_tokenid`` (the anti-fraud device token). Values
-        must be plain cookie atoms; a stray ``;`` would forge a new cookie.
-        """
-        protected = {"heybox_id", "imei", "device_info", "_time", "nonce", "hkey", "_rnd",
-                     "pkey", "x_pkey", "x_heybox_id"}
-        if protected.intersection(query or {}):
-            raise XhhConfigError("query cannot override protected account or signature fields")
-        params = {**self._app_query(path), **(query or {})}
-        url = self.config.api_base.rstrip("/") + path + "?" + urllib.parse.urlencode(params)
-        cookie = self.config.cookie_app
-        for name, value in (extra_cookies or {}).items():
-            if not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", name) or not value:
-                raise XhhConfigError("invalid extra cookie name or value")
-            if any(ord(c) < 33 or ord(c) > 126 or c == ";" for c in str(value)):
-                raise XhhConfigError("invalid extra cookie value")
-            cookie += f"; {name}={value}"
-        headers = {
-            "User-Agent": self.config.user_agent_app,
-            "Referer": self.config.api_base + "/",
-            "Cookie": cookie,
-            "Accept": "application/json",
-        }
-        data = None
-        method = "GET"
-        if payload is not None:
-            data = urllib.parse.urlencode(payload).encode("utf-8")
-            headers["Content-Type"] = "application/x-www-form-urlencoded"
-            method = "POST"
-        body = self._open(urllib.request.Request(url, data=data, headers=headers,
-                                                 method=method))
-        parsed = self._decode(body)
-        return self._checked_response(path, parsed)
+    # -- Web signing ------------------------------------------------------
 
     # -- session-aware upload POST ----------------------------------------
+
     def web_request(self, path: str, payload: dict) -> dict:
-        """Upload POST: Creator signing for Web sessions, legacy cookie-only for App."""
-        if self.config.protocol_mode == "web":
-            return self.web_signed_request(path, payload=payload)
-        origin = self.config.web_origin
-        url = self.config.api_base.rstrip("/") + path
-        headers = {
-            "User-Agent": self.config.user_agent_web,
-            "Referer": origin + "/",
-            "Origin": origin,
-            "Cookie": self.config.cookie_web,
-            "Accept": "application/json, text/plain, */*",
-            "Content-Type": "application/x-www-form-urlencoded",
-        }
-        data = urllib.parse.urlencode(payload).encode("utf-8")
-        body = self._open(urllib.request.Request(url, data=data, headers=headers,
-                                                 method="POST"))
-        parsed = self._decode(body)
-        self._check_status(parsed)
-        return parsed
+        return self.web_signed_request(path, payload=payload)
 
     def web_signed_request(self, path: str, *, query: dict | None = None,
                            payload: dict | None = None,
@@ -285,7 +186,7 @@ class Transport:
         if not isinstance(path, str) or not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+/?", path):
             raise XhhConfigError("Web request path must be an API route without query or fragment")
         if path.split("/")[1] in ("chat_group", "chatroom"):
-            raise XhhConfigError("group and chatroom requests require an App session")
+            raise XhhConfigError("group and chatroom routes are not supported by this Web tool")
         if _WEB_PROTECTED_QUERY.intersection(query or {}):
             raise XhhConfigError("query cannot override protected Web account, signature or channel fields")
         req_method = method if method is not None else ("POST" if payload is not None else "GET")

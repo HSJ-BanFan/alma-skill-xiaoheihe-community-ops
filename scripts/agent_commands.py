@@ -356,12 +356,11 @@ def describe(data_dir=None, *, command=None):
                              "sdk_default": "~/.xhh_sdk (SDK CLI only; pass --data-dir to share)",
                              "scans_other_directories": False},
                 "selectors": ["--account <alias from account list>", "--config <private file>", "--env"],
-                "protocols": {"app": "Stored App session; requires an App signer and Java.",
-                              "web": "Stored Web session; built-in Python signer. Creator login saves a tool Web session."},
+                "protocols": {"web": "Stored Web session; built-in Python signer. Creator login saves a tool Web session."},
                 "session_valid": "not_checked",
                 "defaults": "One locally loadable account is auto-selected; zero accounts allow public Web reads. "
                             "Protected reads with zero or multiple valid accounts require an explicit selector.",
-                "next": "Use account list when selection is ambiguous; select a returned alias and stored protocol. "
+                "next": "Use account list when selection is ambiguous; select a returned alias with a stored Web session. "
                         "Use account status <alias> --online only when an online check is authorized. "
                         "Set XHH_DATA_DIR once to reuse a known directory with xhh; --config/--env select credentials, not a data directory.",
                 "creator_browser_session": "Tool sessions do not sign in an existing Creator browser. "

@@ -293,7 +293,7 @@ def prepare_write(client, kind: str, args, *, before_post=None):
         spec = json.loads(args.spec_file.read_text(encoding="utf-8-sig"))
         post = prepare_post(spec, draft=not args.public, protocol=client.config.protocol_mode)
         payload = post.build(protocol=client.config.protocol_mode)
-        if args.public and not post.topic_ids and client.config.protocol_mode == "web":
+        if args.public and not post.topic_ids:
             raise XhhConfigError("public Web posts require topic_ids from creator-options")
         if post.edit_link_id:
             client._assert_own_post(numeric_id(post.edit_link_id))

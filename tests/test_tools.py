@@ -351,10 +351,6 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(len(self.fixture.calls), 1)
 
-    def test_website_reader_rejects_app_session_before_request(self):
-        code, value = self.run_cli("--protocol", "app", "post", "501", "--reader", "website")
-        self.assertEqual(code, 1)
-        self.assertEqual(self.fixture.calls, [])
 
 
 if __name__ == "__main__":
