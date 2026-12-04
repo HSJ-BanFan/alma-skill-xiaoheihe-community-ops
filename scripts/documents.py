@@ -278,6 +278,13 @@ def summary(raw, catalog=None):
 def document(link, evidence, catalog=None):
     catalog = catalog or default_catalog()
     post = summary(link, catalog)
+    post["statistics_provenance"] = {"views": {
+        "route": evidence.get("route"), "provider_field": "link.click",
+        "provider_value": link.get("click") if isinstance(link.get("click"), (str, int, float)) else None,
+        "availability": "observed" if post["statistics"]["views"] is not None else "missing",
+        "semantics": "unverified", "cross_route_comparability": "unverified",
+        "warning": "Provider click counter preserved; zero does not establish zero readership across other routes.",
+    }}
     value = link.get("text")
     blocks, gaps = [], []
     inline_images = {}

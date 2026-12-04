@@ -10,13 +10,35 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from jsonschema import Draft202012Validator, ValidationError
-from agent_commands import command_definitions
+from agent_commands import command_definitions, output_schema
 from messages import draft_schema, prepared_schema, compose, MessageError
 from xhh_sdk.exceptions import XhhConfigError
 import xhh
 
 
 class AgentSchemaTests(unittest.TestCase):
+    def test_read_provenance_and_recovery_fields_are_discoverable_and_validate(self):
+        import slim_views
+        raw = {"account_detail": {"userid": "101", "level_info": {"level": 6}}, "expire_at": 1700000000}
+        account = output_schema(("account-info",))
+        properties = account["allOf"][0]["then"]["properties"]["data"]["properties"]
+        self.assertIn("provider_expire_at", properties)
+        projected = slim_views.project("account-info", raw)
+        payload = {"version": 2, "ok": True, "kind": "account-info", "data": projected, "coverage": {}, "error": None}
+        Draft202012Validator(account).validate(payload)
+        Draft202012Validator(account).validate({**payload, "version": 1, "data": raw})
+        projected["provider_expire_at"]["unit"] = "seconds"
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(account).validate(payload)
+        inbox = output_schema(("inbox",))
+        Draft202012Validator(inbox).validate({**payload, "kind": "inbox",
+            "data": slim_views.project("inbox", {"entries": [{"timestamp": "1700000000.0000"}]})})
+        creator = output_schema(("creator-stats",))["allOf"][0]["then"]["properties"]["data"]["properties"]
+        self.assertIn("metric_notes", creator)
+        self.assertEqual(set(creator["period_comparison"]["properties"]), {"current", "previous", "change_completeness", "warnings"})
+        self.assertIn("resume_hint", output_schema(("comments",))["properties"]["coverage"]["properties"])
+        self.assertIn("interaction_capture", output_schema(("comments",))["properties"]["coverage"]["properties"])
+
     def test_all_exposed_command_schemas_are_valid_json_schema(self):
         commands = command_definitions()
         self.assertGreater(len(commands), 10)

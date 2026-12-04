@@ -278,6 +278,16 @@ def finalize_coverage(scope, stop, *, command, uid, protocol, binding,
         binding=binding,
         parameters=resume_parameters,
     )
+    if scope["resume"]:
+        same_page = bool((resume_parameters or {}).get("item_window"))
+        scope["resume_hint"] = {
+            "same_page_remaining": same_page, "raw_next_is_resume": False,
+            "warning": ("Resume first re-reads the same server page and consumes its remaining item window; coverage.next can skip those items. "
+                        if same_page else "Resume retains the reader and paging state; coverage.next is only a server position. ")
+                       + "Use --resume with the same account, resource, filters and --limit; finite pages remain a history lower bound.",
+        }
+    else:
+        scope.pop("resume_hint", None)
     return scope
 
 
@@ -287,6 +297,8 @@ def delivery_ok(coverage):
 
 def project_coverage(value):
     coverage = copy.deepcopy(value) if isinstance(value, dict) else {}
+    if not coverage.get("resume"):
+        coverage.pop("resume_hint", None)
     status = coverage.get("status")
     source_error = (
         coverage.get("error")
@@ -299,6 +311,7 @@ def project_coverage(value):
         coverage["error"] = normalized_error
         coverage["status"] = "blocked"
         coverage["resume"] = None
+        coverage.pop("resume_hint", None)
         return coverage
     if stop_reason in _BUDGET_CODES or source_error.get("code") in _BUDGET_CODES.values():
         coverage["status"] = "partial"
@@ -313,12 +326,14 @@ def project_coverage(value):
         coverage.setdefault("stop_reason", "platform_error")
         if coverage["status"] == "blocked":
             coverage["resume"] = None
+            coverage.pop("resume_hint", None)
         return coverage
     if status in {
             "complete", "partial", "blocked", "retryable_failure",
             "failed", "cursor_stalled"}:
         if status not in {"partial", "retryable_failure"}:
             coverage["resume"] = None
+            coverage.pop("resume_hint", None)
         return coverage
 
     completion = coverage.get("completion")
@@ -340,6 +355,7 @@ def project_coverage(value):
     coverage["status"] = status
     if status not in {"partial", "retryable_failure"}:
         coverage["resume"] = None
+        coverage.pop("resume_hint", None)
     return coverage
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 from documents import author, identifier, integer, plain, truth
 from xhh_sdk.exceptions import XhhConfigError
@@ -78,6 +79,18 @@ def post(row, *, draft=False):
     return result
 
 
+def _inbox_timestamp(value):
+    if type(value) not in (str, int, float):
+        return None
+    try:
+        value = float(value)
+    except (ValueError, OverflowError):
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return int(value) if value.is_integer() else value
+
+
 def inbox(row):
     link = obj(row.get("link"))
     pid = identifier(first(row, "linkid", "link_id") or first(link, "linkid", "id"))
@@ -87,8 +100,13 @@ def inbox(row):
     community = first(row, "topic_name", "community")
     if isinstance(community, dict):
         community = {"id": identifier(first(community, "topic_id", "id")), "name": first(community, "name", "topic_name")}
+    time_field = next((key for key in ("create_at", "comment_a_create_at", "created_at") if row.get(key) is not None), None)
+    created_at = integer(row.get(time_field))
+    if created_at is None:
+        created_at = _inbox_timestamp(row.get("timestamp"))
+        time_field = "timestamp" if created_at is not None else None
     return {"message_id": first(row, "message_id", "id"),
-            "created_at": integer(first(row, "create_at", "comment_a_create_at", "created_at")),
+            "created_at": created_at, "created_at_source": time_field, "created_at_unit": "unverified",
             "post": {"id": pid, "title": first(row, "link_title", "title") or link.get("title"),
                      "community": community or communities(link)},
             "peer": {"uid": peer["uid"], "username": peer["name"]},
@@ -114,8 +132,13 @@ def project(kind, data):
     if kind == "account-info":
         row = {**obj(data), **obj(data.get("account_detail")), **obj(data.get("user"))}
         identity = author({"user": row})
-        return {"uid": identity["uid"], "username": identity["name"], "level": row.get("level"),
+        level = first(row, "level")
+        if level is None:
+            level = obj(row.get("level_info")).get("level")
+        return {"uid": identity["uid"], "username": identity["name"], "level": level,
                 "avatar_url": identity["avatar_url"], "session_expire_at": row.get("session_expire_at"),
+                "provider_expire_at": {"value": data.get("expire_at"), "source": "/account/restore_login.expire_at",
+                                       "unit": "unverified", "semantics": "unverified"},
                 "need_refresh": row.get("need_refresh"), "post_topic_limit": row.get("post_topic_limit")}
     if kind == "inbox":
         result = {"items": [inbox(row) for row in rows(data, "entries", "messages")]}

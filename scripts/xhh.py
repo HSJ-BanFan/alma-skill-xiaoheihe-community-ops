@@ -395,13 +395,43 @@ def persist_blocked_snapshot(
     return 1
 
 
-def browsing_capture(store, uid, secret):
+def _interaction_recovery(store, args, post_id, reason):
+    directory = getattr(args, "data_dir", store.path.parent)
+    selectors = browser.selector_arguments(args) if args is not None else ["--data-dir", str(directory)]
+    if not any(flag in selectors for flag in ("--account", "--config", "--env")):
+        selectors += ["--account", "<alias from account list>"]
+    prefix = ["xhh", *selectors]
+    recovery = {
+        "account_discovery_argv": ["xhh", "--data-dir", str(directory), "account", "list"],
+        "account_info_argv": [*prefix, "account-info"],
+        "history_scope": "public_verified_lower_bound", "history_complete": False,
+    }
+    if reason == "root_membership_not_established":
+        recovery.update(
+            read_argv=[*prefix, "comments", post_id, "--pages", "2", "--requests", "3", "--seconds", "30", "--limit", "20"],
+            next="The supplied post ID is a caller claim. If needed, establish this account's namespace with account_info_argv, then read the bounded post pages to observe the exact root-to-post membership before repeating replies. If the root is absent, keep the gap and use coverage.resume for further authorized bounded reads; do not invent membership.",
+        )
+    else:
+        recovery["next"] = ("No trusted personal-history namespace exists for this UID. Confirm the selected credential source; for managed accounts, select an existing alias with account_discovery_argv, "
+                            "then run account_info_argv if online identity verification is authorized and repeat the read. "
+                            "account status --online alone does not establish interaction history; finite observations remain a lower bound.")
+        if args is not None:
+            recovery["read_argv"] = [*prefix, *browser.request_arguments(args)]
+    return recovery
+
+
+def browsing_capture(store, uid, secret, args=None):
     def capture(nodes, evidence, post_id, root_id, coverage):
         try:
             if evidence.get("post_id_source") == "caller" and store.root_post(uid, root_id) != post_id:
-                return {"persisted": False, "reason": "root_membership_not_established"}
-            return store.capture(uid, redact(nodes, secret), "public", evidence,
-                                 scope=Scope(uid, post_id, root_id=root_id), coverage=coverage)
+                reason = "root_membership_not_established"
+                return {"persisted": False, "reason": reason,
+                        "recovery": _interaction_recovery(store, args, post_id, reason)}
+            result = store.capture(uid, redact(nodes, secret), "public", evidence,
+                                   scope=Scope(uid, post_id, root_id=root_id), coverage=coverage)
+            if result.get("reason") == "no_trusted_uid_namespace":
+                result["recovery"] = _interaction_recovery(store, args, post_id, result["reason"])
+            return result
         except (sqlite3.Error, OSError, XhhConfigError, ValueError, TypeError) as error:
             return {"persisted": False, "reason": "interaction_cache_incomplete", "error_type": type(error).__name__}
     return capture
@@ -552,6 +582,7 @@ def main(argv=None, *, client_factory=XhhClient):
                         interactions,
                         resumed_client.config.heybox_id,
                         secret,
+                        resumed,
                     ),
                 ).execute(
                     resumed,
@@ -631,7 +662,7 @@ def main(argv=None, *, client_factory=XhhClient):
                     client,
                     clients=clients,
                     capture=browsing_capture(
-                        interactions, config.heybox_id, secret),
+                        interactions, config.heybox_id, secret, args),
                 ).execute(
                     args,
                     verify_account=bool(args.snapshot or args.since),

@@ -39,10 +39,13 @@ from .client import XhhClient
 from .config import XhhConfig
 from .exceptions import (
     XhhAuthError,
+    XhhCaptchaError,
     XhhConfigError,
     XhhError,
     XhhIdentityUnboundError,
+    XhhRateLimitError,
     XhhSessionMissingError,
+    XhhTransportError,
 )
 from .payload import Post
 
@@ -125,6 +128,31 @@ def _print(data, *, secret: str | tuple[str | None, ...] | None = None) -> None:
 
 def _mask_identity(identity: str) -> str:
     return "***" + identity[-2:] if len(identity) > 4 else "*" * len(identity)
+
+
+def _status_failure(error):
+    # Public classification/cooldown survive; upstream prose, status and URLs
+    # may contain private response or network details and are not status output.
+    public = {key: value for key, value in error.public().items() if key in {
+        "code", "type", "retry_allowed", "cooldown_required", "retry_after_seconds"}}
+    if isinstance(error, XhhCaptchaError):
+        message = "platform requires interactive captcha verification"
+        next_step = ("Stop all requests and complete verification interactively. "
+                     "Run recovery_argv only after the platform clears the challenge and an online check is authorized.")
+    elif isinstance(error, XhhRateLimitError):
+        message = "platform throttled the identity check"
+        seconds = public.get("retry_after_seconds")
+        wait = f"wait at least {seconds} seconds" if seconds is not None else "wait for the platform limit to clear"
+        next_step = f"Stop the current task and {wait}; then run recovery_argv once if authorized. Do not auto-retry."
+    elif isinstance(error, XhhTransportError):
+        message = "network transport failed during the identity check"
+        next_step = "Check network access, then run recovery_argv once for a bounded identity check."
+    else:
+        message = "online identity check failed; upstream details omitted"
+        next_step = ("Inspect the selected account with account list and the offline describe entry. "
+                     "Run recovery_argv only after the cause is resolved and another online check is authorized.")
+    public.update(message=message, fix=type(error).default_fix or next_step)
+    return public, next_step
 
 
 def _manage_account(args) -> int:
@@ -292,13 +320,18 @@ def _manage_account(args) -> int:
                 report["session_selection"] = selection.public()
                 config = store.get_config(
                     args.alias, protocol=selection.protocol)
+                secrets.extend((config.pkey, config.risk_token))
                 try:
                     data = XhhClient(config).account_info()
                 except XhhAuthError:
                     emit({**report, "state": "expired", "session_valid": False})
                     return 1
-                except XhhError:
-                    emit({**report, "state": "check_failed", "session_valid": "unknown"})
+                except XhhError as exc:
+                    error, next_step = _status_failure(exc)
+                    emit({**report, "state": "check_failed", "session_valid": "unknown",
+                          "api_identity_verified": False, "error": error, "next": next_step,
+                          "recovery_argv": ["xhh", "--data-dir", str(store.root),
+                                            "account", "status", args.alias, "--online"]})
                     return 1
                 verified = _identity_matches(data, account.identity)
                 try:

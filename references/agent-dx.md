@@ -16,10 +16,16 @@
 
 | 命令 | 默认保留 |
 | --- | --- |
-| account-info | uid、username、level、avatar_url、session_expire_at、need_refresh、post_topic_limit；coverage.identity_verified |
-| inbox | items：message_id、created_at、post、peer、incoming_comment、my_target_comment、reply_target；可识别的 unread 数字 |
+| account-info | uid、username、level、avatar_url、session_expire_at、provider_expire_at、need_refresh、post_topic_limit；coverage.identity_verified |
+| inbox | items：message_id、created_at、created_at_source、created_at_unit、post、peer、incoming_comment、my_target_comment、reply_target；可识别的 unread 数字 |
 | my-posts | items：id、url、title、excerpt、created_at、modify_at、communities、hashtags、metrics、image_count、cover_url |
 | my-comments | items：评论 id、text、up、created_at、root_id、原帖 id/title |
 | drafts | items：id、title、excerpt、created_at、modify_at、communities、hashtags |
+
+`level` 兼容平面字段和已观察的 `account_detail.level_info.level`，合法零值保留。`provider_expire_at.value` 原样保留 `/account/restore_login.expire_at`；其 `unit` 和 `semantics` 为 `unverified`。该字段的单位、含义及它与会话 TTL 的关系未独立证实，不能当作 `session_expire_at`。后者只读取显式同名字段；`need_refresh` 也不等于在线认证失效。
+
+`inbox.created_at` 优先使用已有 `create_at/comment_a_create_at/created_at`，缺少时解析实测的数字字符串 `timestamp`，保留零及小数。`created_at_source` 标记选中的字段，`created_at_unit=unverified`，不擅自缩放秒/毫秒。该消息时间不充当来信评论的创建时间，也不取本地收件或首次观察时间。缺失或无效时间仍为 `null`。
+
+已授权的 `xhh --data-dir <dir> account status <alias> --online` 失败时保留安全的 `error.code`、重试/冷却标记、平台提供的 `retry_after_seconds` 和 `recovery_argv`。验证码要求停止请求并人工处理；限流先等冷却；网络错误先查网络。未核验身份保持 `session_valid=unknown`。只有解决原因并获准再读后才执行恢复 argv；命令不会自动重试、登录或改写会话库。
 
 离线合成测试与体积结果只说明对应 fixture 的语义与体积，不证明线上延迟、会话 TTL、原生表情显示或真实写入成功。完整边界见 [高级工作流](advanced-workflows.md)。

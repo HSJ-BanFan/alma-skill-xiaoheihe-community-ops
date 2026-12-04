@@ -113,6 +113,47 @@ class AgentDXTests(unittest.TestCase):
         self.assertEqual(result["meta"]["account_selected"]["alias"], "Synthetic")
         self.assertTrue(result["coverage"]["identity_verified"])
 
+    def test_web_account_nested_level_and_provider_expiry_preserve_unknowns_and_raw(self):
+        self.seed()
+        raw = {"account_detail": {"userid": "101", "username": "Synthetic", "level_info": {"level": 6}},
+               "expire_at": 1700000000, "need_refresh": True}
+        before = copy.deepcopy(raw)
+        with patch.object(xhh, "read", return_value=(raw, {"identity_verified": True})):
+            code, result = self.invoke("account-info")
+            self.assertEqual(code, 0)
+            self.assertEqual(result["data"]["level"], 6)
+            self.assertIsNone(result["data"]["session_expire_at"])
+            self.assertEqual(result["data"]["provider_expire_at"]["value"], raw["expire_at"])
+            self.assertEqual(result["data"]["provider_expire_at"]["source"], "/account/restore_login.expire_at")
+            self.assertEqual(result["data"]["provider_expire_at"]["semantics"], "unverified")
+            self.assertEqual(self.invoke("account-info", "--raw")[1]["data"], before)
+        self.assertEqual(raw, before)
+        zero = slim_views.project("account-info", {"account_detail": {"level_info": {"level": 0}},
+                                                   "expire_at": 0, "session_expire_at": 0})
+        self.assertEqual(zero["level"], 0)
+        self.assertEqual(zero["session_expire_at"], 0)
+        self.assertEqual(zero["provider_expire_at"]["value"], 0)
+        missing = slim_views.project("account-info", {})
+        self.assertIsNone(missing["level"])
+        self.assertIsNone(missing["provider_expire_at"]["value"])
+        self.assertEqual(slim_views.project("account-info", {"level": 0, "level_info": {"level": 6}})["level"], 0)
+
+    def test_observed_inbox_timestamp_shape_preserves_source_zero_and_fraction(self):
+        raw = {"timestamp": "1700000000.0000", "comment_a_id": "602", "linkid": "501"}
+        before = copy.deepcopy(raw)
+        item = slim_views.inbox(raw)
+        self.assertEqual(item["created_at"], 1700000000)
+        self.assertEqual(item["created_at_source"], "timestamp")
+        self.assertEqual(item["created_at_unit"], "unverified")
+        self.assertEqual(raw, before)
+        for value, expected in (("0.0000", 0), ("1700000000.25", 1700000000.25),
+                                 (None, None), ("NaN", None), ("Infinity", None), (-1, None), (True, None)):
+            with self.subTest(value=value):
+                self.assertEqual(slim_views.inbox({"timestamp": value})["created_at"], expected)
+        item = slim_views.inbox({"create_at": 0, "timestamp": "123.0000"})
+        self.assertEqual(item["created_at"], 0)
+        self.assertEqual(item["created_at_source"], "create_at")
+
     def test_multiple_or_zero_accounts_fail_clearly_without_constructing_a_client(self):
         factory = Mock(side_effect=AssertionError("client forbidden"))
         code, result = self.invoke("account-info", factory=factory)

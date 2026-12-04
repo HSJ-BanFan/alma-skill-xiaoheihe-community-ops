@@ -77,6 +77,29 @@ class DocumentTests(unittest.TestCase):
         self.assertEqual(post["statistics"]["charges"], 7)
         self.assertIsNone(post["statistics"]["comments"])
 
+    def test_detail_views_keep_provider_zero_and_expose_unverified_route_semantics(self):
+        evidence = {"route": "/bbs/app/link/tree", "protocol": "web"}
+        for value, available in ((0, "observed"), (None, "missing")):
+            raw = {"id": 123, "text": "body", "click": value}
+            post = document(raw, evidence)
+            self.assertEqual(post["statistics"]["views"], value)
+            provenance = post["statistics_provenance"]["views"]
+            self.assertEqual(provenance["provider_field"], "link.click")
+            self.assertEqual(provenance["route"], evidence["route"])
+            self.assertEqual(provenance["provider_value"], value)
+            self.assertEqual(provenance["availability"], available)
+            self.assertEqual(provenance["cross_route_comparability"], "unverified")
+            self.assertEqual(raw, {"id": 123, "text": "body", "click": value})
+
+    def test_retained_legacy_counters_do_not_borrow_fresh_counter_provenance(self):
+        from browser import Browser
+        legacy = document({"id": 123, "text": "saved body", "click": 7}, {"route": "/bbs/app/link/tree"})
+        legacy.pop("statistics_provenance")
+        fresh = document({"id": 123, "text": "", "click": 0}, {"route": "/bbs/app/link/tree"})
+        merged, _ = Browser._merge_post_documents([fresh, legacy], legacy)
+        self.assertEqual(merged["statistics"]["views"], 7)
+        self.assertNotIn("statistics_provenance", merged)
+
     def test_omitted_fields_are_unknown_while_explicit_empties_are_observed(self):
         omitted = summary({"linkid": 123})
         self.assertIsNone(omitted["title"])

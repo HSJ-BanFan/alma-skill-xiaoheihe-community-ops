@@ -148,6 +148,78 @@ class CreatorAnalyticsTest(unittest.TestCase):
             self.assertIsNone(analytics.number(value))
         self.assertEqual(analytics.number("0"), 0)
 
+    def test_metric_sources_keep_platform_values_and_do_not_invent_unique_ctr(self):
+        post = article(views=160)
+        post["exposure_count"] = 100
+        post["statistic_data"]["share_rate"] = {"total": "0.5 %"}
+        post["statistic_data"]["click"]["total"] = "0"
+        result = analytics.normalize_post(post, {"click": 999})
+        self.assertEqual(result["metrics"]["views"], 0)
+        provenance = result["metric_sources"]["views"]
+        self.assertEqual(provenance["provider_value"], "0")
+        self.assertEqual(provenance["route"], analytics.DATA_ROUTE)
+        self.assertEqual(provenance["field"], "result.article.statistic_data.click.total")
+        self.assertEqual(provenance["availability"], "observed")
+        self.assertEqual(result["platform_rate_values"]["share_rate"], "0.5 %")
+        self.assertEqual(result["platform_rates"]["share_rate"], .005)
+        self.assertIsNone(result["rates"]["interaction_rate"])
+        post["statistic_data"]["click"]["total"] = "160"
+        self.assertEqual(analytics.normalize_post(post)["rates"]["view_through_rate"], 1.6)
+        data, _ = self.execute()
+        self.assertIn("not a platform unique CTR", data["metric_notes"]["rates"])
+
+    def test_fallback_metric_sources_and_missing_values_are_distinct(self):
+        self.platform.blocks[analytics.LIST_ROUTE] = "failed"
+        data, _ = self.execute()
+        item = data["ranking"]["items"][0]
+        self.assertEqual(item["metric_sources"]["views"]["route"], analytics.POSTS_ROUTE)
+        self.assertEqual(item["metric_sources"]["views"]["field"], "post_links[].click")
+        self.assertEqual(item["metric_sources"]["views"]["provider_value"], 80)
+        self.assertEqual(item["metric_sources"]["impressions"]["availability"], "missing")
+
+    def test_comparison_warns_for_incomplete_days_without_zero_filling(self):
+        self.platform.details["501"]["result"]["data_trends"] = [trend(day, 2) for day in range(1, 31)] + [trend(day, 1) for day in range(31, 44)]
+        data, _ = self.execute("--days", "30")
+        period = data["period_comparison"]
+        self.assertEqual(period["previous"]["observed_days"], 13)
+        self.assertEqual(period["previous"]["totals"]["views"], 13)
+        completeness = period["previous"]["completeness"]
+        self.assertEqual(completeness["dates"], "partial")
+        self.assertEqual(completeness["missing_days"], 17)
+        self.assertEqual(completeness["metrics"]["views"]["status"], "partial")
+        self.assertEqual(period["change_completeness"]["views"], "partial")
+        self.assertTrue(any("13/30" in warning and "previous" in warning for warning in period["warnings"]))
+        self.assertEqual(period["changes"]["views"]["delta"], 47)
+
+    def test_comparison_complete_dates_can_still_have_missing_metric_values(self):
+        trends = [trend(day, 0) for day in range(1, 15)]
+        self.platform.details["501"]["result"]["data_trends"] = trends
+        data, _ = self.execute("--days", "7")
+        comparison = data["period_comparison"]
+        self.assertEqual(comparison["current"]["completeness"]["dates"], "complete")
+        self.assertEqual(comparison["change_completeness"]["views"], "complete")
+        self.assertEqual(comparison["current"]["totals"]["views"], 0)
+        self.assertEqual(comparison["warnings"], [])
+        trends[0]["click"] = None
+        data, _ = self.execute("--days", "7")
+        comparison = data["period_comparison"]
+        completeness = comparison["current"]["completeness"]
+        self.assertEqual(completeness["dates"], "complete")
+        self.assertEqual(completeness["metrics"]["views"]["missing_values"], 1)
+        self.assertEqual(comparison["change_completeness"]["views"], "partial")
+        self.assertTrue(any("views" in warning for warning in comparison["warnings"]))
+        self.assertEqual(completeness["metrics"]["impressions"]["status"], "missing")
+
+    def test_comparison_union_of_days_does_not_claim_all_sample_posts_observed(self):
+        items = [{"daily_trends": [{"date": (NOW.date() - timedelta(days=day)).isoformat(), "views": 1}
+                                  for day in range(1, 8)]}, {"daily_trends": []}]
+        comparison = analytics.compare_periods(items, 7, NOW)
+        current = comparison["current"]
+        self.assertEqual(current["observed_days"], 7)
+        self.assertEqual(current["completeness"]["dates"], "partial")
+        self.assertEqual(current["completeness"]["missing_post_days"], 7)
+        self.assertEqual(current["totals"]["views"], 7)
+
     def test_creator_list_denied_uses_own_post_fallback(self):
         self.platform.blocks[analytics.LIST_ROUTE] = "failed"
         data, coverage = self.execute()

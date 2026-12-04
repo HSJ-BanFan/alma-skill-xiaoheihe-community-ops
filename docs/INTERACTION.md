@@ -76,6 +76,10 @@ peer 筛选保留自己的开场评论和已知祖先的关系记录。仅为说
 
 独立 `replies --post-id` 的帖子参数是调用方声明。自动导入需要该 UID 下已有根楼到帖子的本地可靠归属；不满足时返回 `root_membership_not_established`，原公开输出仍保留。`thread` 和同步的子评论来自已经在帖子入口观察到的根楼。
 
+上述缺口与 `no_trusted_uid_namespace` 的页结果附带 `recovery`，包含账号发现、`account-info` 核验及有界补读 argv。这些是调用方决定是否执行的建议，不会自动发请求。先确认所选凭据；托管账号使用当前目录 `account list` 返回的 alias。`account status --online` 只核验会话，不建立互动事实命名空间；已授权的 `account-info` 才保存对应身份观察。
+
+根归属不足时，先按返回命令读取该帖子最多两页评论（`--pages 2 --requests 3 --limit 20`），必须实际观察到精确根 CID 属于该帖子，才能重读独立 replies 并导入。未返回根楼时保留缺口，可在授权预算内用 `coverage.resume` 补读，或从已有页面的真实根 ID 进入 `thread <post-id> <root-id> --around <CID>`。声明 post/root 参数不会生成事实；跨帖冲突仍拒绝。恢复输出的 `history_scope=public_verified_lower_bound`、`history_complete=false` 说明这些有限观察不能代表完整历史。验证码、限流或会话失效时先停止，不能用补证绕过风控。
+
 每个有效读取页先保存事实，再推进网络续读。普通浏览的 `coverage.interaction_capture` 报告保存结果，失败时标记 `interaction_cache_incomplete` 并保留读取内容。旧快照离线展示或未交付输出重放不把旧观察当作新平台事件。快照平台差异计算排除本地参与摘要。
 
 `post.data.interaction` 与 `feed`、`hot` 每个条目的 `interaction` 包含轻量参与、计数及上述下界和完整性标记，不展开 peer 关系记录或待处理集合。信息流使用批量本地查找，不额外发 HTTP。已知零条与 unknown 都不能作为从未评论的依据。

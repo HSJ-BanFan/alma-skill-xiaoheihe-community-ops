@@ -384,6 +384,40 @@ class InteractionCLITest(unittest.TestCase):
         self.assertTrue(value["data"]["interaction"]["identity_established"])
         self.assertFalse(value["data"]["source"]["identity_verified_this_read"])
 
+    def test_unknown_namespace_recovery_commands_establish_only_observed_facts(self):
+        self.fixture_for_interactions()
+        code, value = self.run_cli("comments", "501", "--requests", "1")
+        self.assertEqual(code, 0)
+        skipped = value["coverage"]["interaction_capture"]["pages"][0]
+        self.assertEqual(skipped["reason"], "no_trusted_uid_namespace")
+        recovery = skipped["recovery"]
+        self.assertFalse(recovery["history_complete"])
+        self.assertEqual(recovery["history_scope"], "public_verified_lower_bound")
+        self.assertFalse(self.store().trusted("101"))
+        self.assertEqual(self.run_cli(*recovery["account_info_argv"][1:])[0], 0)
+        self.assertTrue(self.store().trusted("101"))
+        code, repeated = self.run_cli(*recovery["read_argv"][1:])
+        self.assertEqual(code, 0)
+        self.assertTrue(repeated["coverage"]["interaction_capture"]["pages"][0]["persisted"])
+        self.assertFalse(self.store().status(Scope("101", "501"))["history_complete"])
+
+    def test_root_recovery_reads_bounded_post_pages_before_retrying_replies(self):
+        self.fixture_for_interactions()
+        code, value = self.run_cli("replies", "601", "--post-id", "501", "--requests", "1")
+        self.assertEqual(code, 0)
+        skipped = value["coverage"]["interaction_capture"]["pages"][0]
+        self.assertEqual(skipped["reason"], "root_membership_not_established")
+        recovery = skipped["recovery"]
+        command = xhh.parser().parse_args(recovery["read_argv"][1:])
+        self.assertEqual((command.command, command.link_id, command.pages, command.requests), ("comments", "501", 2, 3))
+        self.assertIsNone(self.store().root_post("101", "601"))
+        self.assertEqual(self.run_cli(*recovery["account_info_argv"][1:])[0], 0)
+        self.assertEqual(self.run_cli(*recovery["read_argv"][1:])[0], 0)
+        self.assertEqual(self.store().root_post("101", "601"), "501")
+        code, repeated = self.run_cli("replies", "601", "--post-id", "501", "--requests", "1")
+        self.assertEqual(code, 0)
+        self.assertTrue(repeated["coverage"]["interaction_capture"]["pages"][0]["persisted"])
+
     def test_private_single_request_budget_never_reads_personal_data_or_creates_state(self):
         self.fixture_for_interactions()
         code, value = self.run_cli("inbox", "--requests", "1")

@@ -22,6 +22,7 @@ import zipfile
 from dataclasses import dataclass
 from email.parser import BytesParser
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "xiaoheihe_tools"
@@ -37,7 +38,13 @@ def offline_environment():
 
 
 def run(arguments, *, cwd, environment=None):
-    return subprocess.run([str(value) for value in arguments], cwd=cwd,
+    command = [str(value) for value in arguments]
+    if command and (os.path.normcase(command[0]) == os.path.normcase(sys.executable)
+                    or re.fullmatch(r"python(?:\d+(?:\.\d+)*)?(?:\.exe)?", Path(command[0]).name.casefold())):
+        # -I ignores PYTHONUTF8 and PYTHONDONTWRITEBYTECODE; child flags keep
+        # build, install and path-query output strict UTF-8 without cache writes.
+        command[1:1] = ["-B", "-X", "utf8"]
+    return subprocess.run(command, cwd=cwd,
                           env=environment or offline_environment(), capture_output=True,
                           text=True, encoding="utf-8", timeout=120)
 
@@ -388,6 +395,23 @@ def equivalent_smoke(root, console, site, work, *, installed_entry=None):
     return {"calls": len(cases), "exit_codes_and_json_equal": True,
             "entrypoint_file": "absolute location and source bytes verified before substitution",
             "offline_state_writes": 0}
+
+
+class PackagingSubprocessTests(unittest.TestCase):
+    def test_isolated_python_stdout_and_stderr_are_strict_utf8(self):
+        with tempfile.TemporaryDirectory(prefix="xhh-中文 空格-") as folder:
+            result = run([sys.executable, "-I", "-c",
+                          "import sys; print('中文路径'); print('错误详情', file=sys.stderr); "
+                          "assert sys.flags.utf8_mode == 1"], cwd=folder)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "中文路径")
+        self.assertEqual(result.stderr.strip(), "错误详情")
+
+    def test_non_python_executables_keep_the_original_arguments(self):
+        command = ["synthetic-non-python", "--flag", "中文"]
+        with patch("subprocess.run") as process:
+            run(command, cwd=ROOT)
+        self.assertEqual(process.call_args.args[0], command)
 
 
 class PackagingTests(unittest.TestCase):
