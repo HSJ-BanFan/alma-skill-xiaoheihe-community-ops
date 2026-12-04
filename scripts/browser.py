@@ -1287,6 +1287,10 @@ class Browser:
         if selected.config.protocol_mode != "web":
             raise XhhConfigError("website reader requires an explicitly selected Web session")
         route = "/bbs/app/link/tree"
+        if selected.config.web_context is not None:
+            raw, result, evidence = self.fetch(route, query, budget, client=selected)
+            evidence["reader"] = "website"
+            return raw, result, evidence
         signature = sign_web_request(route)
         parameters = {"client_type": "web", "x_client_type": "web", "os_type": "web", "x_os_type": "Windows", "x_app": "heybox_website",
                       "version": "999.0.4", "web_version": "2.5", "owner_only": "1",

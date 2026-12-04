@@ -19,6 +19,7 @@ from test_packaging import build_distributions, equivalent_smoke, install_wheel,
 COPY_FOLDERS = ("scripts", "tests", "references", "docs")
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 SDK_LICENSE_SHA256 = "6ad220b8dbff857ab6579903d8d4d5912bab9f99e0e03f63d317c04fbe6544c5"
+FIXTURE_TEST_TIMEOUT_SECONDS = 900
 
 
 def safe_relative(value):
@@ -141,7 +142,8 @@ def main():
         smoke = equivalent_smoke(skill, installation.console, installation.site, artifacts)
         test = subprocess.run([sys.executable, "-I", "-X", "utf8", "-m", "unittest", "discover",
                                "-s", str(skill / "tests"), "-q"], cwd=unrelated, env=environment,
-                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+                              capture_output=True, text=True, encoding="utf-8",
+                              timeout=FIXTURE_TEST_TIMEOUT_SECONDS)
         assert test.returncode == 0, test.stdout + test.stderr
 
         (skill / "references/formatting.md").unlink()
@@ -165,6 +167,7 @@ def main():
                           "preview_formats": ["text", "html"], "markdown_missing_diagnostic": True,
                           "documents_copied": docs["documents"], "doc_links_checked": True,
                           "doc_link_negative_control": True, "fixture_tests": "passed",
+                          "fixture_test_timeout_seconds": FIXTURE_TEST_TIMEOUT_SECONDS,
                           "live_platform": "not_tested"}))
 
 

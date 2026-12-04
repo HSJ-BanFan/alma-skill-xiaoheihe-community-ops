@@ -34,6 +34,6 @@
 2. 执行 `python -I -X utf8 tests/verify_portable.py`。退出码为 `0`，隔离副本通过离线探针、文本与 HTML 预览、缺依赖诊断、链接检查和全量 fixture 测试。
 3. 在单独仓外副本删除 `references/formatting.md` 后重跑文档检查。退出码为 `1`，`broken_links` 精确报告该缺失目标。
 
-当前便携校验仍比对 SDK 历史摘要。本切片不改该约束，不把 `sdk_snapshot_verified` 当作动态产物完整性证明。`.agents/` 未被复制，`docs/agents` 通过行内代码引用本 Skill，仓库全量文档检查覆盖本 Skill 的链接。
+当前便携校验区分 `sdk_provenance` 与 `current_artifact_integrity`：历史来源不冻结 SDK Python，wheel/安装字节与闭合检查证明当前产物完整性。详细覆盖见 [打包与便携性](packaging-and-portability.md)。`.agents/` 未被复制，`docs/agents` 通过行内代码引用本 Skill，仓库全量文档检查覆盖本 Skill 的链接。
 
-根 `AGENTS.md` 因常设禁令仍缺失。文档门禁通过不表示仓库工作流完全补齐，PR #21 的打包与 Windows 修复仍为 `not_tested`。
+根 `AGENTS.md` 因常设禁令仍缺失。文档门禁通过不表示仓库工作流完全补齐，也不证明线上呈现或原生跨系统运行。

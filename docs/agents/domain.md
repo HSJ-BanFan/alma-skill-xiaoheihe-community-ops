@@ -15,9 +15,9 @@
 
 ## SDK 来源记录与当前校验
 
-`scripts/xhh_sdk/SNAPSHOT.json` 是历史来源记录（provenance），不是永久运行时冻结契约。当前 `main` 的 `tests/verify_portable.py` 仍逐文件比对该记录中的历史 SHA-256。这是现存测试约束，本切片不修改该脚本或 SDK。
+`scripts/xhh_sdk/SNAPSHOT.json` 是历史来源记录（provenance），不是永久运行时冻结契约。`tests/verify_portable.py:verify_provenance` 检查历史路径、摘要格式与 LICENSE，SDK Python 的历史摘要不冻结当前代码。
 
-该校验通过只说明当前文件符合历史摘要。历史摘要不能充当动态产物完整性证明。取消历史摘要约束、验证打包产物或调整 Windows 行为需另行授权。PR #21 的打包与 Windows 修复不属于本切片。
+当前产物由 `tests/test_packaging.py` 的 wheel 与真实安装内容完整性检查覆盖；便携脚本构建 wheel/sdist、隔离安装 wheel、比较安装后的 `xhh` 与源码入口，并重跑全套测试。详细范围见 `.agents/skills/verify-xhh-tools/features/packaging-and-portability.md`。离线产物检查不证明真实认证或线上发布。
 
 ## 协作与验证入口
 

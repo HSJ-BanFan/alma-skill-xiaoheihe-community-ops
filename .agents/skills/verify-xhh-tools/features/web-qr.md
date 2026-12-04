@@ -10,6 +10,7 @@
 | 最终 PNG 独立解码，特殊与长内容 | stdlib PNG 与 vendored Nayuki | 同上，测试环境 `zxing-cpp==2.3.0` |
 | 实际脚本零安装登录、新进程恢复和 SDK 登录 | `scripts/xhh.py`、SDK 包根导出 | `tests/verify_web_qr.py` |
 | wheel 安装后恢复 | `xhh`、`xiaoheihe_tools.xhh_sdk` | `tests/verify_web_qr.py --installed`，仅隔离安装环境 |
+| 保存上下文后的帖子 website 读取 | `post --reader website`、`Browser.website` | `tests/test_browser_web_context.py`，合成受保护账号、HTTP 与拒绝联网守卫 |
 
 按验证 Skill 清除全部 `XHH_*` 和 `PYTHONPATH`，显式注入仓外空 `XHH_DATA_DIR`。运行上述真实测试及 full suite、portable、docs。runner 自身提供合成 HTTP handler 与合成安全后端，产品没有绕过身份或安全存储的测试开关。
 
