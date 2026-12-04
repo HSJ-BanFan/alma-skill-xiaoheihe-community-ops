@@ -13,11 +13,14 @@ from emoji_preview import preview
 import messages
 import sticker_store
 from xhh_sdk.exceptions import XhhConfigError
+from account_defaults import PUBLIC_READS
 
 ROOTS = {"describe", "emojis", "stickers", "compose", "send", "verify"}
 OFFLINE_COMMANDS = {"preview-post"}
 AUTH_ROOTS = {"send", "verify"}
 READ_COMMANDS = {"post", "comments", "thread", "feed", "inbox", "interaction", "creator-options", "creator-stats"}
+DX_COMMANDS = {"account-info", "my-posts", "my-comments", "drafts", "quick-reply", "quick-comment", "quick-draft",
+               "community", "topics", "hot"}
 CREATOR_URL = "https://creator.xiaoheihe.cn/creator"
 
 
@@ -268,6 +271,7 @@ def output_schema(path):
                 "required": ["status", "operation", "native_render", "public_visibility"]}
     return {"type": "object", "properties": {"version": {"type": "integer", "enum": [1, 2]},
             "ok": {"type": "boolean"}, "kind": {"const": path[0]}, "data": {}, "coverage": {"type": "object"},
+            "meta": {"type": "object", "properties": {"account_selected": {"type": "object"}}},
             "error": {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}]}},
             "required": ["version", "ok", "kind", "data", "coverage", "error"], "additionalProperties": False,
             "allOf": [{"if": {"properties": {"ok": {"const": True}}},
@@ -286,14 +290,15 @@ def command_definitions():
         if subparsers:
             help_by_name = {choice.dest: choice.help for choice in subparsers._choices_actions}
             for name, child in subparsers.choices.items():
-                if path or name in ROOTS | READ_COMMANDS | OFFLINE_COMMANDS:
+                if path or name in ROOTS | READ_COMMANDS | OFFLINE_COMMANDS | DX_COMMANDS:
                     visit(child, (*path, name), help_by_name.get(name))
             return
-        auth = path[0] in AUTH_ROOTS | READ_COMMANDS
+        auth = path[0] in AUTH_ROOTS | READ_COMMANDS | DX_COMMANDS
         actions = [*global_actions, *[action for action in parser._actions if action.dest != "help"]]
         actions = [action for action in actions if auth or action.dest not in ("account", "config", "env")]
         fields = {action.dest: _schema(action) for action in actions}
-        required = [action.dest for action in actions if action.required or action.dest == "confirm" or
+        quick = path[0].startswith("quick-")
+        required = [action.dest for action in actions if action.required or (action.dest == "confirm" and not quick) or
                     not action.option_strings and action.nargs not in ("?", "*")]
         schema = {"type": "object", "properties": fields, "required": list(dict.fromkeys(required)), "additionalProperties": False}
         if path == ("compose",):
@@ -307,11 +312,15 @@ def command_definitions():
             if not names:
                 continue
             branches = [{"required": [name], "not": {"anyOf": [{"required": [other]} for other in names if other != name]}} for name in names]
-            if not group.required and not (auth and set(names) == {"account", "config", "env"}):
+            if not group.required:
                 branches.append({"not": {"anyOf": [{"required": [name]} for name in names]}})
             constraints.append({"oneOf": branches})
         if constraints:
             schema["allOf"] = constraints
+        if quick:
+            fields["dry_run"]["const"] = True
+            fields["dry_run"].pop("default", None)
+            schema.setdefault("allOf", []).append({"anyOf": [{"required": ["dry_run"]}, {"required": ["confirm"]}]})
         parameters = {action.dest: {"flags": action.option_strings,
                       "global": action in global_actions,
                       "encoding": "json" if getattr(action.type, "input_schema", None) else "value",
@@ -319,7 +328,7 @@ def command_definitions():
         commands.append({"name": " ".join(path), "argv": list(path),
                          "description": help_text or parser.description or "Read Xiaoheihe " + " ".join(path) + " with an explicit account.",
                          "input_schema": schema, "output_schema": output_schema(path),
-                         "parameters": parameters, "requires_account": auth})
+                         "parameters": parameters, "requires_account": auth and path[0] not in PUBLIC_READS | {"post"}})
     visit(root, ())
     return commands
 
@@ -350,12 +359,14 @@ def describe(data_dir=None, *, command=None):
                 "protocols": {"app": "Stored App session; requires an App signer and Java.",
                               "web": "Stored Web session; built-in Python signer. Creator login saves a tool Web session."},
                 "session_valid": "not_checked",
-                "next": "List accounts in the chosen directory, select a returned alias and stored protocol. "
+                "defaults": "One locally loadable account is auto-selected; zero accounts allow public Web reads. "
+                            "Protected reads with zero or multiple valid accounts require an explicit selector.",
+                "next": "Use account list when selection is ambiguous; select a returned alias and stored protocol. "
                         "Use account status <alias> --online only when an online check is authorized. "
                         "Set XHH_DATA_DIR once to reuse a known directory with xhh; --config/--env select credentials, not a data directory.",
                 "creator_browser_session": "Tool sessions do not sign in an existing Creator browser. "
                                            "Open Creator and sign in there separately when browser use is needed."},
-            "workflow": ["emojis search/get", "compose", "send with account and operation_id", "verify"],
+            "workflow": ["inbox", "quick-reply <link-id> --to <comment-id> --text <text> --confirm", "verify <operation-id> when needed"],
             "semantics": {"native_emoji": "Official directory ID; post spans and comment/reply shortcodes are encoded by the tool.",
                           "image_sticker": "Caller-created PNG/JPEG/GIF imported locally; post image or comment attachment, not reply.",
                           "rank_score": "Keyword ranking, not a probability.", "verification": "Receipt, readback match, public visibility and client icon render are separate."}}

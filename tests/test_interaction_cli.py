@@ -132,7 +132,7 @@ class InteractionCLITest(unittest.TestCase):
 
     def test_verified_inbox_keeps_raw_contract_and_deduplicates_changed_notification_ids(self):
         self.fixture_for_interactions()
-        code, value = self.run_cli("inbox")
+        code, value = self.run_cli("inbox", "--raw")
         self.assertEqual(code, 0)
         self.assertEqual(value["data"]["entries"], [self.fixture.incoming])
         self.assertEqual(value["data"]["message_unread_num"], {"comment": 1})
@@ -170,7 +170,7 @@ class InteractionCLITest(unittest.TestCase):
         self.fixture_for_interactions()
         code, value = self.run_cli("my-comments")
         self.assertEqual(code, 0)
-        self.assertIsInstance(value["data"], list)
+        self.assertIsInstance(value["data"]["items"], list)
         status = self.store().status(Scope("101", "501"))
         self.assertEqual((status["participation"], status["my_known_comment_count"], status["completed_round_count"]), ("confirmed", 1, 0))
         self.assertEqual(status["pending"][0]["incoming_comment_id"], "602")
