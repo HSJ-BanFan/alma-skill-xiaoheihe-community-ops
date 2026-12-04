@@ -171,7 +171,7 @@ class DiscussionRegressionTests(unittest.TestCase):
     def test_entries_preserve_text_relations_metadata_and_next_offset(self):
         message = self.incoming()
         self.fixture.inbox_result = {"entries": [message], "message_unread_num": {"comment": 1, "award": 0}}
-        value = self.assert_success(self.run_cli("inbox", "--offset", "20", "--limit", "5"))
+        value = self.assert_success(self.run_cli("inbox", "--raw", "--offset", "20", "--limit", "5"))
         self.assertEqual(value["data"]["entries"], [message])
         self.assertEqual(value["data"]["message_unread_num"], {"comment": 1, "award": 0})
         self.assertEqual(value["coverage"]["next_offset"], 21)
@@ -179,7 +179,7 @@ class DiscussionRegressionTests(unittest.TestCase):
 
     def test_empty_entries_is_an_observed_empty_page(self):
         self.fixture.inbox_result = {"entries": [], "message_unread_num": {"comment": 0}}
-        value = self.assert_success(self.run_cli("inbox", "--offset", "7"))
+        value = self.assert_success(self.run_cli("inbox", "--raw", "--offset", "7"))
         self.assertEqual(value["data"]["entries"], [])
         self.assertEqual(value["coverage"]["next_offset"], 7)
 
@@ -354,7 +354,7 @@ class DiscussionRegressionTests(unittest.TestCase):
         self.assertEqual(len(post["data"]["media"]), 1)
         self.fixture.inbox_result = {"entries": [self.incoming()]}
         for _ in range(2):
-            inbox = self.assert_success(self.run_cli("inbox"))
+            inbox = self.assert_success(self.run_cli("inbox", "--raw"))
             incoming = inbox["data"]["entries"][0]
             thread = self.assert_success(self.run_cli("thread", incoming["linkid"], incoming["root_comment_id"],
                                                       "--around", incoming["comment_a_id"], "--pages", "2"))
@@ -418,7 +418,7 @@ class DiscussionRegressionTests(unittest.TestCase):
         for offset, cids in pages:
             messages = [{**self.incoming(), "comment_a_id": cid, "message_id": "event-" + cid} for cid in cids]
             self.fixture.inbox_result = {"entries": messages}
-            inbox = self.assert_success(self.run_cli("inbox", "--offset", str(offset), "--limit", "2"))
+            inbox = self.assert_success(self.run_cli("inbox", "--raw", "--offset", str(offset), "--limit", "2"))
             self.assertEqual(inbox["coverage"]["next_offset"], offset + 2)
             for message in inbox["data"]["entries"]:
                 key = message["message_id"]

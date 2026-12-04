@@ -52,7 +52,7 @@ class InteractionReviewRegressionTest(unittest.TestCase):
 
     def test_actual_own_comment_images_remain_in_live_response_only(self):
         self.fixture = ReviewFixture()
-        code, value = self.run_cli("my-comments")
+        code, value = self.run_cli("my-comments", "--raw")
         self.assertEqual(code, 0)
         self.assertTrue(value["ok"])
         self.assertEqual(value["data"][0]["comment_images"], ["https://imgheybox.max-c.com/own-list.png"])
@@ -75,7 +75,7 @@ class InteractionReviewRegressionTest(unittest.TestCase):
 
     def test_own_list_attachment_and_later_public_body_stay_live_only(self):
         self.fixture = ReviewFixture()
-        code, own_list = self.run_cli("my-comments")
+        code, own_list = self.run_cli("my-comments", "--raw")
         self.assertEqual(code, 0)
         self.assertEqual(own_list["data"][0]["comment_images"], ["https://imgheybox.max-c.com/own-list.png"])
         self.assertEqual(self.run_cli("comments", "501", "--requests", "1")[0], 0)

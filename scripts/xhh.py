@@ -34,6 +34,9 @@ from corpus_cli import register as register_corpus
 from emoji_catalog import EmojiError
 from messages import MessageError
 import creator_analytics
+import slim_views
+import quick_ops
+from account_defaults import infer as infer_account
 
 WRITES = {"comment", "reply", "like", "favourite", "unfavourite", "delete-comment", "delete-post", "upload", "publish", "send"}
 
@@ -78,6 +81,8 @@ def parser():
         command = commands.add_parser(name)
         if name == "operation":
             command.add_argument("operation_id")
+        else:
+            command.add_argument("--raw", action="store_true", help="return the unprojected platform response")
     command = commands.add_parser("creator-options")
     command.add_argument("--link-id", type=numeric_id)
     command = commands.add_parser("asset", help="download platform image and create local preview; no account required")
@@ -92,6 +97,7 @@ def parser():
         command = commands.add_parser(name)
         command.add_argument("--offset", type=nonnegative, default=0)
         command.add_argument("--limit", type=positive, default=20)
+        command.add_argument("--raw", action="store_true", help="return the unprojected platform response")
         if name in ("inbox", "my-comments"):
             command.add_argument("--requests", type=positive, default=10)
             command.add_argument("--seconds", type=positive, default=30)
@@ -117,6 +123,7 @@ def parser():
     register_corpus(commands)
     creator_analytics.register(commands)
     agent_commands.register(commands)
+    quick_ops.register(commands)
     for name in sorted(WRITES - {"send"}):
         command = commands.add_parser(name)
         command.add_argument("--confirm", action="store_true")
@@ -164,8 +171,6 @@ def load_config(args):
         and args.reader == "auto"
         and args.protocol is None
     )
-    if public_auto and not (args.account or args.config or args.env):
-        return public_reader_config()
     if args.account:
         try:
             config = AccountStore(args.data_dir).get_config(
@@ -186,7 +191,7 @@ def load_config(args):
             raise XhhConfigError(
                 "explicit protocol does not match the environment credential")
     else:
-        raise OperationError("account_selection_required")
+        config = infer_account(args)
     config.validate()
     return config
 
@@ -228,10 +233,13 @@ def load_clients(args, config, client_factory):
                 "auto reader has no stored App or Web session",
                 code="session_missing",
             )
-        return {
-            protocol: client_factory(store.get_config(args.account, protocol=protocol))
-            for protocol in protocols
-        }
+        clients = {}
+        for protocol in protocols:
+            selected = store.get_config(args.account, protocol=protocol)
+            if "account_selected" in config.extra:
+                selected.extra["account_selected"] = config.extra["account_selected"]
+            clients[protocol] = client_factory(selected)
+        return clients
     if provider and config.protocol_mode != provider:
         raise XhhConfigError(
             f"{args.reader} reader requires the {provider} protocol",
@@ -307,15 +315,19 @@ def redact(value, secret=""):
     return value
 
 
-def emit(ok, kind, data=None, *, coverage=None, error=None, secret=""):
-    version = 2 if kind in (
+def emit(ok, kind, data=None, *, coverage=None, error=None, secret="", meta=None, version=None):
+    version = version or (2 if kind in (
         browser.COMMANDS
         | {"asset", "snapshot", "interaction"}
         | agent_commands.ROOTS
         | {"corpus", "creator-stats"}
-    ) else 1
-    print(json.dumps(redact({"version": version, "ok": ok, "kind": kind, "data": data,
-                     "coverage": coverage or {}, "error": error}, secret), ensure_ascii=False), flush=True)
+        | quick_ops.COMMANDS
+    ) else 1)
+    response = {"version": version, "ok": ok, "kind": kind, "data": data,
+                "coverage": coverage or {}, "error": error}
+    if meta:
+        response["meta"] = meta
+    print(json.dumps(redact(response, secret), ensure_ascii=False), flush=True)
 
 
 def acknowledge_delivery(store, uid, name, revision, *, coverage=None):
@@ -463,6 +475,7 @@ def add_interaction_summaries(store, uid, command, data):
 
 
 def main(argv=None, *, client_factory=XhhClient):
+    output = globals()["emit"]
     argv = list(sys.argv[1:] if argv is None else argv)
     root_parser = parser()
     args, remaining = root_parser.parse_known_args(argv)
@@ -479,6 +492,17 @@ def main(argv=None, *, client_factory=XhhClient):
         return cli.main([*forwarded, args.command, *remaining])
     if remaining:
         root_parser.error("unrecognized arguments: " + " ".join(remaining))
+    config = None
+
+    def emit(ok, kind, data=None, **kwargs):
+        if ok and kind in slim_views.COMMANDS and not args.raw:
+            data = slim_views.project(kind, data)
+            kwargs["version"] = 2
+        selected = config.extra.get("account_selected") if config else None
+        if selected:
+            kwargs["meta"] = {"account_selected": selected}
+        output(ok, kind, data, **kwargs)
+
     secret = ""
     try:
         if args.command == "corpus":
@@ -487,6 +511,14 @@ def main(argv=None, *, client_factory=XhhClient):
                 emitter=emit)
         if args.command in WRITES and not args.confirm:
             raise OperationError("confirmation_required")
+        if args.command in quick_ops.COMMANDS:
+            if not args.dry_run and not args.confirm:
+                raise OperationError("confirmation_required")
+            config = load_config(args)
+            secret = (config.pkey, config.risk_token)
+            data, coverage = quick_ops.execute(args, config, client_factory=client_factory)
+            emit(True, args.command, data, coverage=coverage, secret=secret)
+            return 0
         if args.command in agent_commands.ROOTS:
             client = None
             if args.command in agent_commands.AUTH_ROOTS:

@@ -124,7 +124,7 @@ class ToolsTest(unittest.TestCase):
     def test_requires_explicit_account_without_creating_state(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            code = xhh.main(["inbox"])
+            code = xhh.main(["--data-dir", str(self.folder / "empty-data"), "inbox"])
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(output.getvalue())["error"]["code"], "account_selection_required")
 
@@ -191,8 +191,8 @@ class ToolsTest(unittest.TestCase):
     def test_inbox_full_text_exact_relations_and_malformed_response(self):
         code, value = self.run_cli("inbox", "--offset", "20", "--limit", "5")
         self.assertEqual(code, 0)
-        self.assertEqual(len(value["data"]["messages"][0]["comment_a_text"]), 1200)
-        self.assertEqual(value["data"]["messages"][0]["comment_b_id"], "601")
+        self.assertEqual(len(value["data"]["items"][0]["incoming_comment"]["text"]), 1200)
+        self.assertEqual(value["data"]["items"][0]["my_target_comment"]["id"], "601")
         self.assertFalse(value["coverage"]["full_history"])
         self.assertEqual(value["coverage"]["next_offset"], 21)
         self.fixture.malformed_inbox = True

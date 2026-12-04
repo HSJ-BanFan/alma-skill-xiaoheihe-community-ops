@@ -44,7 +44,7 @@ class AgentSchemaTests(unittest.TestCase):
             with self.assertRaises((XhhConfigError, ValueError)):
                 compose(value, Path("unused-fixture-data"))
 
-    def test_send_schema_requires_confirmation_and_one_account_source(self):
+    def test_send_schema_requires_confirmation_and_allows_default_account_inference(self):
         command = next(command for command in command_definitions() if command["name"] == "send")
         validator = Draft202012Validator(command["input_schema"])
         prepared = compose({"kind": "post", "content": [{"type": "native_emoji", "id": "cube:32"}]}, Path("unused-fixture-data"))
@@ -54,8 +54,7 @@ class AgentSchemaTests(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 validator.validate({**value, **change})
         no_account = {key: item for key, item in value.items() if key != "account"}
-        with self.assertRaises(ValidationError):
-            validator.validate(no_account)
+        validator.validate(no_account)
         Draft202012Validator(prepared_schema()).validate(prepared)
 
     def test_non_post_schema_rejects_post_only_metadata(self):
