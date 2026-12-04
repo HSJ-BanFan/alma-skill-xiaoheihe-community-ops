@@ -1,7 +1,7 @@
 """Client configuration: credentials + device binding + endpoints.
 
 Credentials can come from the environment (XHH_PKEY / XHH_HEYBOX_ID /
-XHH_IMEI / XHH_DEVICE_INFO) or from a JSON config file. The file stores the
+XHH_RISK_TOKEN) or from a JSON config file. The file stores the
 session cookie value (`pkey`), which is a credential: keep it out of git.
 """
 from __future__ import annotations
@@ -18,9 +18,6 @@ from .web_context import WebSessionContext
 
 DEFAULT_API_BASE = "https://api.xiaoheihe.cn"
 DEFAULT_WEB_ORIGIN = "https://www.xiaoheihe.cn"
-DEFAULT_APP_VERSION = "1.3.385"
-DEFAULT_OS_VERSION = "14"
-DEFAULT_DEVICE = "25102RKBEC"
 
 
 @dataclass
@@ -29,34 +26,23 @@ class XhhConfig:
 
     pkey: str = field(repr=False)
     heybox_id: str
-    imei: str = DEFAULT_DEVICE
-    device_info: str = DEFAULT_DEVICE
     api_base: str = DEFAULT_API_BASE
     web_origin: str = DEFAULT_WEB_ORIGIN
-    app_version: str = DEFAULT_APP_VERSION
-    os_version: str = DEFAULT_OS_VERSION
-    signer_jar: str | None = None
-    signer_bundle: str | None = None
-    java: str = "java"
     timeout: float = 30.0
-    user_agent_app: str = (
-        "Mozilla/5.0 (Linux; Android 14; 25102RKBEC Build/UP1A.231005.007; wv) "
-        "AppleWebKit/537.36")
     user_agent_web: str = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
     extra: dict = field(default_factory=dict)
-    protocol_mode: str = "app"
+    protocol_mode: str = "web"
     risk_token: str | None = field(default=None, repr=False)
     web_context: WebSessionContext | None = field(default=None, repr=False)
 
     def validate(self) -> None:
         if self.web_context is not None and not isinstance(self.web_context, WebSessionContext):
             raise XhhConfigError("web_context must be a validated WebSessionContext")
-        if self.protocol_mode not in ("app", "web"):
-            raise XhhConfigError("protocol_mode must be app or web")
-        for name, value in (("pkey", self.pkey), ("heybox_id", self.heybox_id),
-                            ("imei", self.imei), ("device_info", self.device_info)):
+        if self.protocol_mode != "web":
+            raise XhhConfigError("protocol_mode must be web")
+        for name, value in (("pkey", self.pkey), ("heybox_id", self.heybox_id)):
             if not isinstance(value, str) or not value.strip():
                 raise XhhConfigError(f"{name} is required and must be a non-empty string")
             if any(c in value for c in "\r\n\x00;"):
@@ -72,46 +58,26 @@ class XhhConfig:
         if not 0 < float(self.timeout) <= 120:
             raise XhhConfigError("timeout must be within (0, 120]")
 
-    @property
-    def cookie_app(self) -> str:
-        """Cookie for signed (app) requests."""
-        return (f"pkey={self.pkey}; heybox_id={self.heybox_id}; "
-                f"x_pkey={self.pkey}; x_heybox_id={self.heybox_id}")
+
 
     @property
     def cookie_web(self) -> str:
-        """Cookie for signed Web API calls and unsigned upload requests."""
-        if self.protocol_mode == "web":
-            if self.web_context is not None:
-                cookie = (f"pkey={self.pkey}; user_pkey={self.pkey}; "
-                          f"heybox_id={self.heybox_id}; user_heybox_id={self.heybox_id};")
-                risk = self.web_context.risk_token
-                return cookie + (f" x_xhh_tokenid={risk};" if risk else "")
+        if self.web_context is not None:
+            cookie = (f"pkey={self.pkey}; user_pkey={self.pkey}; "
+                      f"heybox_id={self.heybox_id}; user_heybox_id={self.heybox_id};")
+            risk = self.web_context.risk_token
+        else:
             cookie = f"user_pkey={self.pkey}; user_heybox_id={self.heybox_id};"
-            return cookie + (f" x_xhh_tokenid={self.risk_token};" if self.risk_token else "")
-        return f"pkey={self.pkey}; user_heybox_id={self.heybox_id};"
+            risk = self.risk_token
+        return cookie + (f" x_xhh_tokenid={risk};" if risk else "")
+
 
     @classmethod
     def from_env(cls) -> "XhhConfig":
-        """Build from XHH_* environment variables."""
-        pkey = os.environ.get("XHH_PKEY", "")
-        heybox_id = os.environ.get("XHH_HEYBOX_ID", "")
-        if not pkey or not heybox_id:
-            raise XhhConfigError(
-                "set XHH_PKEY and XHH_HEYBOX_ID (optionally XHH_IMEI, "
-                "XHH_DEVICE_INFO, XHH_SIGNER_JAR, XHH_JAVA)")
-        device = os.environ.get("XHH_DEVICE_INFO", DEFAULT_DEVICE)
-        config = cls(
-            pkey=pkey,
-            heybox_id=heybox_id,
-            imei=os.environ.get("XHH_IMEI", device),
-            device_info=device,
-            api_base=os.environ.get("XHH_API_BASE", DEFAULT_API_BASE),
-            signer_jar=os.environ.get("XHH_SIGNER_JAR"),
-            java=os.environ.get("XHH_JAVA", "java"),
-            protocol_mode=os.environ.get("XHH_PROTOCOL_MODE", "app"),
-            risk_token=os.environ.get("XHH_RISK_TOKEN") or None,
-        )
+        config = cls(pkey=os.environ.get("XHH_PKEY", ""), heybox_id=os.environ.get("XHH_HEYBOX_ID", ""),
+                     api_base=os.environ.get("XHH_API_BASE", DEFAULT_API_BASE),
+                     protocol_mode=os.environ.get("XHH_PROTOCOL_MODE", "web"),
+                     risk_token=os.environ.get("XHH_RISK_TOKEN") or None)
         config.validate()
         return config
 
@@ -138,7 +104,9 @@ class XhhConfig:
             raise XhhConfigError("config file must contain a JSON object")
         known = {k: v for k, v in raw.items()
                  if k in cls.__dataclass_fields__ and k != "extra"}
-        unknown = {k: v for k, v in raw.items() if k not in cls.__dataclass_fields__}
+        unknown = {k: v for k, v in raw.items() if k not in cls.__dataclass_fields__
+                   and k not in {"java", "imei", "device_info", "app_version", "os_version", "user_agent_app"}
+                   and not k.startswith("signer_")}
         try:
             if known.get("web_context") is not None:
                 known["web_context"] = WebSessionContext.from_dict(known["web_context"])
@@ -156,14 +124,7 @@ class XhhConfig:
         data = {
             "pkey": self.pkey,
             "heybox_id": self.heybox_id,
-            "imei": self.imei,
-            "device_info": self.device_info,
             "api_base": self.api_base,
-            "app_version": self.app_version,
-            "os_version": self.os_version,
-            "signer_jar": self.signer_jar,
-            "signer_bundle": self.signer_bundle,
-            "java": self.java,
             "protocol_mode": self.protocol_mode,
         }
         if self.risk_token is not None:

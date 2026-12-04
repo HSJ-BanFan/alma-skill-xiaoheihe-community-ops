@@ -5,7 +5,7 @@ import base64
 import ctypes as C
 from ctypes import wintypes as W
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -19,7 +19,6 @@ import uuid
 
 from .config import XhhConfig
 from .credential_store import store_backend as _store_backend, posix_lock
-from .secure_phone import normalize_phone
 from .web_context import WebSessionContext
 from .exceptions import (
     XhhConfigError,
@@ -27,12 +26,11 @@ from .exceptions import (
     XhhSessionMissingError,
 )
 
-_CONFIG_KEYS = {"java", "signer_jar", "signer_bundle", "imei", "device_info",
-                "app_version", "os_version", "timeout", "protocol_mode"}
-_PROTOCOLS = frozenset({"app", "web"})
+_CONFIG_KEYS = {"timeout", "protocol_mode"}
+_LEGACY_CONFIG_KEYS = {"java", "imei", "device_info", "app_version", "os_version", "user_agent_app"}
+_PROTOCOLS = frozenset({"web"})
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10))}
-_MAX_LOGIN_PHONES = 16
-_LOGIN_PROTOCOLS = {"sms": "app", "creator": "web", "qr": "web", "browser": "web", "web-qr": "web"}
+_LOGIN_PROTOCOLS = {"creator": "web", "qr": "web", "browser": "web", "web-qr": "web"}
 
 
 def _observation_time() -> str:
@@ -47,14 +45,8 @@ class VerifiedLoginObservation:
     protocol: str
     method: str
     verified_at: str = field(default_factory=_observation_time)
-    phone: str | None = field(default=None, repr=False)
 
 
-@dataclass(frozen=True, repr=False, slots=True)
-class LoginPhoneObservation:
-    phone: str
-    identity: str
-    verified_at: str
 
 
 @dataclass
@@ -66,47 +58,18 @@ class ManagedAccount:
     sessions: dict[str, str] = field(default_factory=dict, repr=False)
     risk_token: str | None = field(default=None, repr=False)
     verified_identity: VerifiedLoginObservation | None = field(default=None, repr=False)
-    login_phones: list[LoginPhoneObservation] = field(default_factory=list, repr=False)
     session_contexts: dict[str, WebSessionContext] = field(default_factory=dict, repr=False)
 
-    def select_session(self, protocol: str | None = None) -> "SessionSelection":
-        if protocol is not None:
-            if protocol not in _PROTOCOLS:
-                raise XhhConfigError("protocol must be app or web")
-            if protocol not in self.sessions:
-                raise _missing_session(self, protocol)
-            return SessionSelection(
-                protocol=protocol,
-                explicit=True,
-                preferred=self.config.get("protocol_mode"),
-                fallback=False,
-            )
 
-        preferred = self.config.get("protocol_mode")
-        if preferred in self.sessions:
-            return SessionSelection(
-                protocol=preferred,
-                explicit=False,
-                preferred=preferred,
-                fallback=False,
-            )
-        for candidate in ("app", "web"):
-            if candidate in self.sessions:
-                return SessionSelection(
-                    protocol=candidate,
-                    explicit=False,
-                    preferred=preferred,
-                    fallback=preferred in _PROTOCOLS,
-                )
-        raise XhhSessionMissingError(
-            "Account has no stored App or Web session",
-            code="session_missing",
-            fix=(
-                f"run account login {self.alias} --method sms --confirm for App, or "
-                f"run account login {self.alias} --method creator --confirm for Web; "
-                "use the same data directory and account login --help for required login inputs"
-            ),
-        )
+    def select_session(self, protocol: str | None = None) -> "SessionSelection":
+        if protocol not in (None, "web"):
+            raise XhhConfigError("protocol must be web")
+        if "web" not in self.sessions:
+            error = _missing_session(self, "web")
+            if protocol is None:
+                error.code = "session_missing"
+            raise error
+        return SessionSelection("web", protocol is not None, "web", False)
 
 
 @dataclass(frozen=True)
@@ -125,16 +88,10 @@ class SessionSelection:
         }
 
 
+
 def _missing_session(account, protocol):
-    return XhhSessionMissingError(
-        f"Account has no stored {protocol} session",
-        code=f"{protocol}_session_missing",
-        fix=(
-            f"run account login {account.alias} --method "
-            + ("sms" if protocol == "app" else "creator")
-            + " --confirm; use the same data directory and account login --help for required login inputs"
-        ),
-    )
+    return XhhSessionMissingError("Account has no stored Web session", code="web_session_missing",
+        fix=f"run account login {account.alias} --method creator --confirm; use the same data directory")
 
 
 class _Blob(C.Structure):
@@ -210,30 +167,30 @@ def _cookie(value):
         raise XhhConfigError("Invalid account session cookie")
 
 
+
 def _sessions(value):
-    if not isinstance(value, dict) or value.keys() - _PROTOCOLS:
+    if not isinstance(value, dict) or value.keys() - {"app", "web"}:
         raise XhhConfigError("Invalid account sessions")
-    sessions = {}
-    for protocol, cookie in value.items():
-        if cookie is None:
-            continue
-        _cookie(cookie)
-        sessions[protocol] = cookie
-    return sessions
+    cookie = value.get("web")
+    if cookie is None:
+        return {}
+    _cookie(cookie)
+    return {"web": cookie}
 
 
-def _config(values):
-    if not isinstance(values, dict) or values.keys() - _CONFIG_KEYS:
+
+def _config(values, *, legacy=False):
+    if not isinstance(values, dict):
+        raise XhhConfigError("Unsupported account configuration")
+    if legacy:
+        values = {k: v for k, v in values.items() if k not in _LEGACY_CONFIG_KEYS and not k.startswith("signer_")}
+        if values.get("protocol_mode") == "app":
+            values["protocol_mode"] = "web"
+    if values.keys() - _CONFIG_KEYS:
         raise XhhConfigError("Unsupported account configuration")
     for key, value in values.items():
-        if key == "protocol_mode":
-            valid = value in ("app", "web")
-        elif key == "timeout":
-            valid = type(value) in (float, int) and 0 < value <= 120 and math.isfinite(value)
-        elif key == "signer_jar" and value is None:
-            valid = True
-        else:
-            valid = isinstance(value, str) and bool(value.strip()) and not any(c in value for c in "\r\n\x00;")
+        valid = value == "web" if key == "protocol_mode" else (
+            type(value) in (float, int) and 0 < value <= 120 and math.isfinite(value))
         if not valid:
             raise XhhConfigError("Invalid account configuration value")
     return dict(values)
@@ -274,30 +231,8 @@ def _verified_identity(value, identity):
         **{**value, "verified_at": _verified_time(value["verified_at"])})
 
 
-def _phone_observations(values, identity):
-    if not isinstance(values, list) or len(values) > _MAX_LOGIN_PHONES:
-        raise XhhConfigError("Invalid verified login evidence")
-    observations, seen = [], set()
-    for value in values:
-        if (not isinstance(value, dict)
-                or set(value) != {"phone", "identity", "verified_at", "source"}
-                or value["source"] != "sms_login"
-                or value["identity"] != identity):
-            raise XhhConfigError("Invalid verified login evidence")
-        _identity(value["identity"])
-        phone = normalize_phone(value["phone"])
-        if phone != value["phone"] or phone in seen:
-            raise XhhConfigError("Invalid verified login evidence")
-        seen.add(phone)
-        observations.append(LoginPhoneObservation(
-            phone, identity, _verified_time(value["verified_at"])))
-    return observations
 
 
-def _empty_login_phone():
-    return {"state": "not_recorded", "masked": None, "source": None,
-            "verified_at": None, "source_alias": None, "matches": None,
-            "current_binding_verified": False}
 
 
 def _public(account, **extra):
@@ -305,13 +240,12 @@ def _public(account, **extra):
     masked = identity[:2] + "*" * (len(identity) - 4) + identity[-2:] if len(identity) > 4 else "*" * len(identity)
     sessions = {protocol: {"present": protocol in account.sessions,
                            "state": "stored" if protocol in account.sessions else "missing"}
-                for protocol in ("app", "web")}
+                for protocol in ("web",)}
     return {"alias": account.alias, "identity_masked": masked,
             "authenticated": bool(account.sessions),
             "state": "logged_in" if account.sessions else "needs_login",
             "sessions": sessions,
-            "storage": "windows-dpapi", "protocol_mode": account.config.get("protocol_mode", "app"),
-            "login_phone": _empty_login_phone(),
+            "storage": "windows-dpapi", "protocol_mode": "web",
             **extra}
 
 
@@ -407,32 +341,31 @@ class AccountStore:
                     raise ValueError()
                 account = ManagedAccount(
                     alias=value["alias"], identity=value["identity"],
-                    config=value["config"], revision=value["revision"],
+                    config=_config(value["config"], legacy=True), revision=value["revision"],
                     sessions=sessions, risk_token=value.get("risk_token"),
                 )
                 if key != _alias(account.alias) or not isinstance(account.identity, str) or not re.fullmatch(r"[0-9a-f]{32}", account.revision):
                     raise ValueError()
                 _identity(account.identity, optional=not account.sessions)
                 _config(account.config)
-                if "session_contexts" in value:
-                    contexts = value["session_contexts"]
-                    if (document["schema_version"] != 4 or not isinstance(contexts, dict)
-                            or set(contexts) - {"web"} or set(contexts) - set(sessions)):
+                contexts = value.get("session_contexts", {})
+                if not isinstance(contexts, dict) or contexts.keys() - {"app", "web"}:
+                    raise ValueError()
+                if "web" in contexts:
+                    if "web" not in sessions:
                         raise ValueError()
-                    account.session_contexts = {
-                        name: WebSessionContext.from_dict(context) for name, context in contexts.items()}
-                evidence_keys = {"verified_identity", "login_phones"} & set(value)
-                if evidence_keys:
-                    if (document["schema_version"] not in (3, 4)
-                            or evidence_keys != {"verified_identity", "login_phones"}):
-                        raise ValueError()
-                    account.verified_identity = _verified_identity(
-                        value["verified_identity"], account.identity)
-                    account.login_phones = _phone_observations(
-                        value["login_phones"], account.identity)
-                if document["schema_version"] in (3, 4) and set(value) - {
-                        "alias", "identity", "config", "revision", "sessions", "pkey",
-                        "risk_token", "verified_identity", "login_phones", "session_contexts"}:
+                    account.session_contexts["web"] = WebSessionContext.from_dict(contexts["web"])
+                    account.risk_token = account.session_contexts["web"].risk_token
+                elif (value.get("config") or {}).get("protocol_mode") == "app":
+                    account.risk_token = None
+                observation = value.get("verified_identity")
+                if observation is not None and not (
+                        isinstance(observation, dict) and observation.get("protocol") == "app"):
+                    account.verified_identity = _verified_identity(observation, account.identity)
+                allowed = {"alias", "identity", "config", "revision", "sessions", "pkey", "risk_token",
+                           "verified_identity", "login_phone", "login_phones", "phone", "session_contexts"}
+                if document["schema_version"] in (3, 4) and any(
+                        k not in allowed and k not in _LEGACY_CONFIG_KEYS and not k.startswith("signer_") for k in value):
                     raise ValueError()
                 accounts[key] = account
             return accounts
@@ -454,15 +387,10 @@ class AccountStore:
                 value["verified_identity"] = {
                     "identity": observation.identity, "protocol": observation.protocol,
                     "method": observation.method, "verified_at": observation.verified_at}
-                value["login_phones"] = [
-                    {"phone": phone.phone, "identity": phone.identity,
-                     "verified_at": phone.verified_at, "source": "sms_login"}
-                    for phone in item.login_phones]
-            elif item.login_phones:
-                raise XhhConfigError("Invalid verified login evidence")
+                value["login_phones"] = []  # Empty wire field keeps schema 3/4 readable by older Web consumers.
             return value
 
-        version = 3 if any(item.verified_identity is not None or item.login_phones
+        version = 3 if any(item.verified_identity is not None
                            for item in accounts.values()) else 2
         if any(item.session_contexts for item in accounts.values()):
             version = 4
@@ -505,58 +433,23 @@ class AccountStore:
             self._write(accounts)
             return self._public(account, changed=True)
 
+
     def list(self) -> list[dict]:
         with self._locked():
-            accounts = self._read()
-            return [self._public(a, login_phone=self._login_phone(a, accounts))
-                    for _, a in sorted(accounts.items())]
+            return [self._public(a) for _, a in sorted(self._read().items())]
 
-    def _login_phone(self, account, accounts, *, phone=None, verified_identity=None):
-        public = _empty_login_phone()
-        if not (account.login_phones or account.verified_identity
-                or verified_identity == account.identity and bool(account.identity)):
-            return public
-        distinct = {}
-        for _, source in sorted(accounts.items()):
-            if source.identity != account.identity:
-                continue
-            for observation in source.login_phones:
-                metadata = {
-                    "masked": observation.phone[:3] + "****" + observation.phone[-4:],
-                    "source": "sms_login", "verified_at": observation.verified_at,
-                    "source_alias": source.alias}
-                previous = distinct.get(observation.phone)
-                if previous is None or metadata["verified_at"] > previous["verified_at"]:
-                    distinct[observation.phone] = metadata
-        if len(distinct) > 1:
-            return {**public, "state": "conflict", "source": "sms_login",
-                    "candidates": list(distinct.values())}
-        if distinct:
-            recorded_phone, metadata = next(iter(distinct.items()))
-            return {**public, **metadata, "state": "verified_at_login",
-                    "matches": None if phone is None else phone == recorded_phone}
-        return public
 
-    def status(self, alias: str, *, phone: str | None = None,
-               expected_revision: str | None = None,
+
+    def status(self, alias: str, *, expected_revision: str | None = None,
                verified_identity: str | None = None) -> dict:
-        phone = normalize_phone(phone) if phone is not None else None
-        key = _alias(alias)
         with self._locked():
-            accounts = self._read()
-            account = self._find(accounts, key)
+            account = self._find(self._read(), _alias(alias))
             if expected_revision is not None and account.revision != expected_revision:
-                raise XhhConfigError("Account changed during status; retry",
-                                     code="account_changed")
-            if verified_identity is not None:
-                if expected_revision is None or _identity(verified_identity) != account.identity:
-                    raise XhhConfigError("Invalid status identity verification")
-            return self._public(
-                account,
-                login_phone=self._login_phone(
-                    account, accounts, phone=phone, verified_identity=verified_identity),
-                session_valid="not_checked", api_identity_verified=False,
-                risk_token_present=bool(account.risk_token))
+                raise XhhConfigError("Account changed during status; retry", code="account_changed")
+            if verified_identity is not None and (expected_revision is None or _identity(verified_identity) != account.identity):
+                raise XhhConfigError("Invalid status identity verification")
+            return self._public(account, session_valid="not_checked", api_identity_verified=False,
+                                risk_token_present=bool(account.risk_token))
 
     def get(self, alias: str) -> ManagedAccount:
         key = _alias(alias)
@@ -571,59 +464,39 @@ class AccountStore:
             change(account)
             account.revision = uuid.uuid4().hex
             self._write(accounts)
-            return self._public(account, changed=True,
-                           login_phone=self._login_phone(account, accounts))
+            return self._public(account, changed=True)
 
     def configure(self, alias: str, values: dict) -> dict:
         values = _config(values)
         return self._change(alias, lambda account: account.config.update(values))
 
+
     def save_login(self, alias: str, *, pkey: str, identity: str, expected_revision: str,
-                   protocol_mode: str = "app",
-                   observation: VerifiedLoginObservation | None = None,
+                   protocol_mode: str = "web", observation: VerifiedLoginObservation | None = None,
                    web_context: WebSessionContext | None = None) -> dict:
         _cookie(pkey)
         identity = _identity(identity)
-        if protocol_mode not in _PROTOCOLS:
-            raise XhhConfigError("protocol_mode must be app or web")
-        if web_context is not None and (protocol_mode != "web"
-                or not isinstance(web_context, WebSessionContext)):
-            raise XhhConfigError("Web context requires a Web session")
+        if protocol_mode != "web" or web_context is not None and not isinstance(web_context, WebSessionContext):
+            raise XhhConfigError("Web session and validated context required")
+        attestation = None
         if observation is not None:
             if not isinstance(observation, VerifiedLoginObservation):
                 raise XhhConfigError("Invalid verified login evidence")
             if observation.method == "web-qr" and web_context is None:
                 raise XhhConfigError("Web QR login requires a restorable Web context")
-            attestation = _verified_identity({
-                "identity": observation.identity, "protocol": observation.protocol,
-                "method": observation.method, "verified_at": observation.verified_at},
-                identity)
-            if observation.protocol != protocol_mode:
-                raise XhhConfigError("Invalid verified login evidence")
-            phone = normalize_phone(observation.phone) if observation.method == "sms" else None
-            if observation.method != "sms" and observation.phone is not None:
-                raise XhhConfigError("Invalid verified login evidence")
+            attestation = _verified_identity({"identity": observation.identity, "protocol": observation.protocol,
+                "method": observation.method, "verified_at": observation.verified_at}, identity)
         def update(account):
             if account.revision != expected_revision:
                 raise XhhConfigError("Account changed during login; start login again")
             if account.identity and account.identity != identity:
                 raise XhhConfigError("Login identity does not match the bound account")
             account.identity = identity
-            account.sessions[protocol_mode] = pkey
-            if protocol_mode == "web":
-                account.session_contexts.pop("web", None)
-                if web_context is not None:
-                    account.session_contexts["web"] = web_context
-            if observation is not None:
-                if phone is not None:
-                    previous = next(
-                        (item for item in account.login_phones if item.phone == phone), None)
-                    if previous is None and len(account.login_phones) >= _MAX_LOGIN_PHONES:
-                        raise XhhConfigError("Verified login phone history is full")
-                    if previous is not None:
-                        account.login_phones.remove(previous)
-                    account.login_phones.append(LoginPhoneObservation(
-                        phone, identity, attestation.verified_at))
+            account.sessions = {"web": pkey}
+            account.session_contexts = {"web": web_context} if web_context else {}
+            if web_context is not None:
+                account.risk_token = web_context.risk_token
+            if attestation is not None:
                 account.verified_identity = attestation
         return self._change(alias, update)
 
@@ -640,11 +513,14 @@ class AccountStore:
             account.session_contexts.clear()
         return self._change(alias, update)
 
+
     def set_risk_token(self, alias: str, token: str) -> dict:
-        """Store the device anti-fraud token (sent as the x_xhh_tokenid cookie)."""
-        if not isinstance(token, str) or not token.strip() or any(c in token for c in "\r\n\x00;"):
-            raise XhhConfigError("Invalid risk token")
-        return self._change(alias, lambda account: setattr(account, "risk_token", token.strip()))
+        _cookie(token)
+        def update(account):
+            account.risk_token = token
+            if "web" in account.session_contexts:
+                account.session_contexts["web"] = replace(account.session_contexts["web"], risk_token=token)
+        return self._change(alias, update)
 
     def remove(self, alias: str) -> dict:
         key = _alias(alias)

@@ -184,8 +184,7 @@ def compare_periods(items, days, now):
 
 
 def execute(client, args, *, now=None):
-    if client.config.protocol_mode != "web":
-        raise XhhConfigError("creator-stats requires a Web session; select --protocol web", code="web_session_required")
+    client.config.validate()
     if not 1 <= args.limit <= 7 or not 1 <= args.days <= 90:
         raise XhhConfigError("creator-stats days or limit exceeds its read budget")
     now = now or datetime.now(SHANGHAI)

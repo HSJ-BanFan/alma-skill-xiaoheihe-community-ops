@@ -67,12 +67,6 @@ class XhhConfigError(XhhError):
     retry_allowed = False
 
 
-class XhhSignerError(XhhError):
-    """The offline signer could not produce a signature."""
-
-    code = "signer_error"
-    default_fix = "verify the signer path, SHA-256, Java installation, and account/device binding"
-    retry_allowed = False
 
 
 class XhhTransportError(XhhError):
@@ -108,15 +102,8 @@ class XhhCaptchaError(XhhError):
     cooldown_required = True
 
 
-class XhhRiskTokenError(XhhConfigError):
-    """The App SMS login flow lacks its anti-fraud cookie."""
-
-    code = "risk_token_missing"
-    default_fix = "capture the account's x_xhh_tokenid with account risk-token, then retry login"
-
-
 class XhhIdentityUnboundError(XhhConfigError):
-    """An App login needs a numeric identity before it can sign."""
+    """A stored Web session needs a bound numeric identity."""
 
     code = "account_identity_unbound"
     default_fix = "bind the account identity or supply --identity during login"
@@ -126,7 +113,7 @@ class XhhSessionMissingError(XhhConfigError):
     """The requested protocol has no stored session for this account."""
 
     code = "session_missing"
-    default_fix = "log in separately for the requested App or Web protocol"
+    default_fix = "log in to the Web account"
 
 
 class XhhSessionExpiredError(XhhAuthError):

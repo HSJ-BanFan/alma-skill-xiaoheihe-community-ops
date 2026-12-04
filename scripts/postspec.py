@@ -121,9 +121,8 @@ def _media_from_payload(payload: dict, cover_url, protocol: str) -> dict:
             for element in parser.images:
                 images.append({"placement": "inline", **element})
         elif block.get("type") == "img" and block.get("url") is not None:
-            if protocol == "web" and html_present:
-                # Web articles mirror inline references as a metadata tail;
-                # App img blocks are the real gallery and must stay visible.
+            if html_present:
+                # Web articles mirror inline references as a metadata tail.
                 continue
             entry = {"placement": "trailing", "src": str(block["url"])}
             for name in ("alt", "title", "width", "height"):
@@ -145,8 +144,8 @@ def _media_from_payload(payload: dict, cover_url, protocol: str) -> dict:
 
 
 def _validate(spec: dict, *, protocol: str) -> dict:
-    if protocol not in ("web", "app"):
-        raise XhhConfigError('protocol must be "web" or "app"')
+    if protocol != "web":
+        raise XhhConfigError('protocol must be "web"')
     known = {field.name for field in dataclasses.fields(Post)}
     unknown = sorted({str(key) for key in set(spec) - known})
     if unknown:
@@ -161,10 +160,7 @@ def _validate(spec: dict, *, protocol: str) -> dict:
         if not isinstance(values["post_type"], str) or values["post_type"] not in POST_TYPES:
             raise XhhConfigError('post_type must be the string "1" (dynamic) or "3" (article)')
     if values.get("visibility") is not None:
-        if protocol == "app":
-            allowed, message = ("0", "1", "2", "3"), 'visibility must be "0" (public), "1", "2" or "3"'
-        else:
-            allowed, message = ("1", "2", "3"), 'visibility must be "1" (everyone), "2" (followers) or "3" (self)'
+        allowed, message = ("1", "2", "3"), 'visibility must be "1" (everyone), "2" (followers) or "3" (self)'
         if values["visibility"] not in allowed:
             raise XhhConfigError(message)
     if values.get("cover_url") is not None:
@@ -186,7 +182,7 @@ def _validate(spec: dict, *, protocol: str) -> dict:
     values["post_format"] = Post(**values).format()
     if values["post_format"] != "article" and fmt == "markdown":
         raise XhhConfigError('content_format "markdown" requires post_format "article"')
-    if values["post_format"] == "image_text" and fmt != "text" and protocol == "web":
+    if values["post_format"] == "image_text" and fmt != "text":
         raise XhhConfigError('HTML and Markdown require post_format "article"; image_text uses text')
     return values
 

@@ -44,16 +44,15 @@ def probe(style, action, root):
     store = AccountStore(root)
     if action == "seed":
         store.add("fixture", identity="101")
-        for mode in ("app", "web"):
+        for mode in ("web",):
             store.save_login("fixture", identity="101", pkey=SECRET,
                              protocol_mode=mode, expected_revision=store.get("fixture").revision)
         store.set_risk_token("fixture", RISK)
-        store.configure("fixture", {"protocol_mode": "web", "device_info": DEVICE})
+        store.configure("fixture", {"protocol_mode": "web", "timeout": 15})
     if action in ("seed", "verify"):
         config = store.get_config("FIXTURE")
         assert config.pkey == SECRET and config.risk_token == RISK
-        assert config.device_info == DEVICE and config.protocol_mode == "web"
-        assert store.get_config("fixture", protocol="app").pkey == SECRET
+        assert config.timeout == 15 and config.protocol_mode == "web"
         public = json.dumps(store.status("fixture"))
         assert SECRET not in public and RISK not in public and DEVICE not in public
         revision = store.get("fixture").revision

@@ -25,7 +25,7 @@ MANIFEST = {
     "schema_version": 1,
     "run_id": "budget-run",
     "account": {"alias": "fixture", "uid": "101"},
-    "reader": {"protocol": "app", "page_size": 5},
+    "reader": {"protocol": "web", "page_size": 5},
     "limits": {"requests": 2, "seconds": 30, "unique_records": 10},
     "queries": [{
         "query_id": "feed-one",
@@ -40,7 +40,7 @@ MANIFEST = {
 class Client:
     def __init__(self):
         self.config = XhhConfig(
-            pkey="fixture", heybox_id="101", protocol_mode="app")
+            pkey="fixture", heybox_id="101", protocol_mode="web")
         self.transport = self
         self.calls = []
 
@@ -287,7 +287,7 @@ class CorpusBudgetTests(unittest.TestCase):
             query_id="feed-one",
             frame_key="abandoned-frame",
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=2,
         )
         with closing(
@@ -332,31 +332,31 @@ class CorpusBudgetTests(unittest.TestCase):
     def test_reader_fallback_cannot_exceed_the_shared_request_gate(self):
         lease = self.store.acquire_lease(
             "budget-run", "fallback-budget", max_requests=1)
-        calls = {"app": 0, "web": 0}
+        calls = {"web": 0, "html": 0}
 
-        def app_reader(args, budget):
+        def website_reader(args, budget):
             def read():
-                calls["app"] += 1
-                return {"reader": "app"}
+                calls["web"] += 1
+                return {"reader": "web"}
 
             budget.call(self.client, read)
             value = document(
                 {"linkid": "123", "text": "partial body"},
                 {
-                    "route": "/fixture/app",
-                    "protocol": "app",
+                    "route": "/fixture/website",
+                    "protocol": "web",
                     "observed_at": 1.0,
                     "configured_uid": "101",
                     "identity_verified": True,
-                    "session_revision": "app-one",
-                    "reader": "native",
+                    "session_revision": "web-one",
+                    "reader": "website",
                 },
             )
-            return value, {"reader": "app"}
+            return value, {"reader": "web"}
 
-        def web_reader(args, budget):
+        def html_reader(args, budget):
             def read():
-                calls["web"] += 1
+                calls["html"] += 1
                 return {"reader": "web"}
 
             budget.call(self.client, read)
@@ -370,12 +370,12 @@ class CorpusBudgetTests(unittest.TestCase):
             args,
             CorpusBudget(self.store, lease),
             plan=[
-                ReaderSpec("native", "app", "/fixture/app", app_reader),
-                ReaderSpec("website", "web", "/fixture/web", web_reader),
+                ReaderSpec("website", "web", "/fixture/website", website_reader),
+                ReaderSpec("html", "public", "/fixture/html", html_reader),
             ],
         )
 
-        self.assertEqual(calls, {"app": 1, "web": 0})
+        self.assertEqual(calls, {"web": 1, "html": 0})
         self.assertEqual(data["reader_attempts"][0]["status"], "ok")
         self.assertEqual(
             data["reader_attempts"][1]["status"], "budget_stop")
@@ -421,17 +421,17 @@ class CorpusBudgetTests(unittest.TestCase):
     def test_captcha_reader_error_does_not_attempt_a_fallback(self):
         lease = self.store.acquire_lease(
             "budget-run", "fallback-captcha")
-        calls = {"app": 0, "web": 0}
+        calls = {"web": 0, "html": 0}
 
-        def app_reader(args, budget):
+        def website_reader(args, budget):
             def read():
-                calls["app"] += 1
+                calls["web"] += 1
                 raise XhhCaptchaError("platform requires captcha")
 
             return budget.call(self.client, read)
 
-        def web_reader(args, budget):
-            calls["web"] += 1
+        def html_reader(args, budget):
+            calls["html"] += 1
             raise AssertionError("captcha fell through to the web reader")
 
         browser = Browser(self.client)
@@ -444,13 +444,13 @@ class CorpusBudgetTests(unittest.TestCase):
                 CorpusBudget(self.store, lease),
                 plan=[
                     ReaderSpec(
-                        "native", "app", "/fixture/app", app_reader),
+                        "website", "web", "/fixture/website", website_reader),
                     ReaderSpec(
-                        "website", "web", "/fixture/web", web_reader),
+                        "html", "public", "/fixture/html", html_reader),
                 ],
             )
 
-        self.assertEqual(calls, {"app": 1, "web": 0})
+        self.assertEqual(calls, {"web": 1, "html": 0})
         self.assertEqual(
             self.store.status("budget-run")["budget"]["requests"]["used"],
             1,

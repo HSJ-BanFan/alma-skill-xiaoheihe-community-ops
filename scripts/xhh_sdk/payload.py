@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from .exceptions import XhhConfigError
 
-PROTOCOLS = ("web", "app")
+PROTOCOLS = ("web",)
 
 
 def _text_to_html(text: str) -> str:
@@ -104,15 +104,6 @@ def _body_blocks(blocks: list[dict], kind: str, info: dict) -> tuple[list[dict],
     return [{"type": "text", "text": content}, *images], content
 
 
-def _app_image_block(block: dict, info: dict) -> dict:
-    entry = dict(block)
-    url = _image_url(entry["url"])
-    entry["url"] = url
-    known = info.get(url)
-    if known:
-        entry["width"] = str(known["width"])
-        entry["height"] = str(known["height"])
-    return entry
 
 
 @dataclass
@@ -120,9 +111,7 @@ class Post:
     """One post intent. post_format selects article or image_text.
 
     Legacy post_type values 1 and 3 remain input aliases. The wire shape is
-    chosen per runtime: Web derives post_type from plan participation and
-    link_tag from format; App uses the legacy SDK contract (link_tag 1 and
-    post_type from format).
+    Web derives post_type from plan participation and link_tag from format.
     """
 
     title: str = ""
@@ -192,15 +181,13 @@ class Post:
         if self.content_format not in ("html", "text"):
             raise XhhConfigError('SDK content_format must be "text" or "html"; compile Markdown first')
 
-    def build(self, *, protocol: str = "app", blocks: list[dict] | None = None) -> dict:
+    def build(self, *, protocol: str = "web", blocks: list[dict] | None = None) -> dict:
         if protocol not in PROTOCOLS:
-            raise XhhConfigError('protocol must be "web" or "app"')
+            raise XhhConfigError('protocol must be "web"')
         kind = self.format()
         info = self.image_info_map()
         self._validate_intent()
-        if protocol == "web":
-            return self._build_web(kind, info, blocks)
-        return self._build_app(kind, info, blocks)
+        return self._build_web(kind, info, blocks)
 
     def _build_web(self, kind: str, info: dict, blocks: list[dict] | None) -> dict:
         if self.visibility is not None and self.visibility not in ("1", "2", "3"):
@@ -255,82 +242,4 @@ class Post:
             payload["link_id"] = str(self.edit_link_id)
         if self.post_plan is not None:
             payload["post_plan"] = self.post_plan
-        return payload
-
-    def _build_app(self, kind: str, info: dict, blocks: list[dict] | None) -> dict:
-        if self.authorship is not None:
-            raise XhhConfigError('legacy App adapter does not support authorship; use protocol "web"')
-        if self.declaration is not None:
-            raise XhhConfigError('legacy App adapter does not support declaration; use protocol "web"')
-        if self.source is not None:
-            raise XhhConfigError('legacy App adapter does not support source; use protocol "web"')
-        if self.visibility is not None:
-            if self.visibility not in ("0", "1", "2", "3"):
-                raise XhhConfigError('App visibility must be "0" (public), "1", "2" or "3"')
-            if kind != "article":
-                raise XhhConfigError("legacy App adapter supports visibility only for explicit article format")
-        if self.cover_url is not None and kind != "article":
-            raise XhhConfigError("legacy App adapter needs explicit article format for a cover")
-
-        if blocks is None:
-            content = self.authored_html()
-            if not self.content.strip() and not self.images:
-                raise XhhConfigError("content is required")
-            blocks = [{"type": "html", "text": content.strip()}] if self.content.strip() else []
-            blocks.extend(_app_image_block({"type": "img", "url": _image_url(image)}, info)
-                          for image in self.images)
-        else:
-            content = self.content
-            kept = []
-            for block in blocks:
-                if not isinstance(block, dict):
-                    raise XhhConfigError("unsupported post body block")
-                if block.get("type") == "html" and isinstance(block.get("text"), str):
-                    kept.append({"type": "html", "text": block["text"]})
-                elif block.get("type") == "img" and isinstance(block.get("url"), str):
-                    kept.append(_app_image_block(block, info))
-                else:
-                    raise XhhConfigError("unsupported post body block")
-            blocks = kept
-            if (not blocks
-                    or (not any(block["type"] == "img" for block in blocks)
-                        and not any(block["type"] == "html" and block["text"].strip() for block in blocks))):
-                raise XhhConfigError("content is required")
-            if not content.strip():
-                content = "".join(block["text"] for block in blocks if block["type"] == "html")
-
-        tags, seen = [], set()
-        for raw in self.hashtags:
-            tag = str(raw).strip().strip("#").strip()
-            if tag and tag.casefold() not in seen:
-                tags.append(f"#{tag}")
-                seen.add(tag.casefold())
-        body = plain_text(content).replace("\n", " ").strip()
-        payload = {
-            "title": self.title.strip(),
-            "desc": body[:100],
-            "link_tag": "1",
-            "post_type": "3" if kind == "article" else "1",
-            "draft": "1" if self.draft else "0",
-            "text": json.dumps(blocks, ensure_ascii=False),
-            "words_count": str(len(plain_text(content).strip())),
-        }
-        if tags:
-            payload["hashtags"] = json.dumps(tags, ensure_ascii=False)
-        if self.topic_ids:
-            payload["topic_ids"] = ",".join(str(t) for t in self.topic_ids)
-        if self.original:
-            payload["original"] = "1"
-            payload["declaration"] = "原创首发"
-        if self.cover_url:
-            payload["thumb"] = self.cover_url
-        if self.visibility is not None:
-            payload["view_limit"] = str(self.visibility)
-        if self.edit_link_id:
-            payload["edit"] = "1"
-            payload["link_id"] = str(self.edit_link_id)
-        if self.post_plan is not None:
-            payload["post_plan"] = self.post_plan
-        if self.extra_declaration is not None:
-            payload["extra_declaration"] = str(self.extra_declaration)
         return payload

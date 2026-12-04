@@ -19,6 +19,7 @@ from test_packaging import build_distributions, equivalent_smoke, install_wheel,
 COPY_FOLDERS = ("scripts", "tests", "references", "docs")
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 SDK_LICENSE_SHA256 = "6ad220b8dbff857ab6579903d8d4d5912bab9f99e0e03f63d317c04fbe6544c5"
+REMOVED_APP_FILES = frozenset({"groups.py", "secure_phone.py", "signer.py", "signer_bundle.py", "signer_resources.py"})
 FIXTURE_TEST_TIMEOUT_SECONDS = 900
 
 
@@ -40,10 +41,16 @@ def verify_provenance(root):
     safe_relative(snapshot.get("source_path"))
     files = snapshot.get("files")
     assert isinstance(files, dict) and files and "LICENSE" in files, "historical file map"
+    removed = snapshot.get("downstream_removed_files", {})
+    assert isinstance(removed, dict) and not removed.keys() - REMOVED_APP_FILES, "invalid removed provenance files"
+    for relative, reason in removed.items():
+        safe_relative(relative)
+        assert relative in files and relative != "LICENSE" and isinstance(reason, str) and reason, "invalid removed provenance entry"
     for relative, digest in files.items():
         path = sdk / safe_relative(relative)
         assert path.resolve().is_relative_to(sdk.resolve()), "provenance path escapes SDK"
-        assert path.is_file(), f"historical source file missing: {relative}"
+        if relative not in removed:
+            assert path.is_file(), f"historical source file missing: {relative}"
         assert isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest), "historical SHA-256 shape"
     patches = snapshot.get("downstream_patches", {})
     assert isinstance(patches, dict), "historical patches must be an object"
@@ -105,7 +112,7 @@ def main():
         assert "comment" in invoke("--help")
         assert "preview-post" in invoke("--help")
         report = json.loads(invoke("--protocol", "web", "doctor", "--offline"))
-        assert report["signer_ready"] and not report["java_required"]
+        assert report["signer_ready"]
         assert not report["account_checked"] and not report["signer_executed"]
         assert "Creator" in invoke("account", "login", "--help")
 

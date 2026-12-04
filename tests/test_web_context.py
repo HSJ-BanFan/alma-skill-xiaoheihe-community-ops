@@ -53,8 +53,9 @@ class WebContextTests(unittest.TestCase):
             if not k.startswith("XHH_") and k != "PYTHONPATH"}, clear=True))
         self.store = self.stack.enter_context(synthetic_store(self.root))
         self.store.add("Synthetic", identity=UID)
-        self.save("app", "synthetic-app-session-only")
-        self.store.set_risk_token("Synthetic", "synthetic-app-risk-only")
+        self.save("web", "synthetic-legacy-web-session")
+        self.store.configure("Synthetic", {"protocol_mode": "web"})
+        self.store.set_risk_token("Synthetic", "synthetic-legacy-web-risk-only")
 
     def save(self, protocol, pkey, **options):
         return self.store.save_login("Synthetic", pkey=pkey, identity=UID,
@@ -66,12 +67,8 @@ class WebContextTests(unittest.TestCase):
         document = json.loads(self.store.backend.read())
         self.assertEqual(document["schema_version"], 4)
         web = self.store.get_config("Synthetic", protocol="web")
-        app = self.store.get_config("Synthetic", protocol="app")
         self.assertEqual(web.web_context, context())
         self.assertEqual(web.risk_token, RISK)
-        self.assertEqual(app.risk_token, "synthetic-app-risk-only")
-        self.assertEqual(app.pkey, "synthetic-app-session-only")
-        self.assertIsNone(app.web_context)
         requests = []
         with patch.object(Transport, "_open", side_effect=lambda req: (
                 requests.append(req) or json.dumps({"status": "ok", "result": {"profile": {"heybox_id": UID}}}).encode())):
@@ -81,13 +78,13 @@ class WebContextTests(unittest.TestCase):
         self.assertEqual(params["x_app"], ["heybox_website"])
         self.assertNotIn("_rnd", params)
         self.assertIn(RISK, requests[0].get_header("Cookie"))
-        self.assertNotIn("synthetic-app-risk-only", requests[0].get_header("Cookie"))
+        self.assertNotIn("synthetic-legacy-web-risk-only", requests[0].get_header("Cookie"))
 
-    def test_app_save_preserves_context_and_old_web_method_clears_it(self):
+    def test_old_web_method_clears_context(self):
         self.save("web", PKEY, web_context=context())
-        self.save("app", "synthetic-new-app-session")
         self.assertEqual(self.store.get_config("Synthetic", protocol="web").web_context, context())
         self.save("web", "synthetic-legacy-web-session")
+        self.store.configure("Synthetic", {"protocol_mode": "web"})
         self.assertIsNone(self.store.get_config("Synthetic", protocol="web").web_context)
         self.save("web", PKEY, web_context=context())
         self.store.logout("Synthetic", protocol="web")
@@ -124,9 +121,9 @@ class WebContextTests(unittest.TestCase):
             document["schema_version"] = version
             value = document["accounts"]["synthetic"]["value"]
             if version == 1:
-                value["pkey"] = value.pop("sessions")["app"]
+                value["pkey"] = value.pop("sessions")["web"]
             self.store.backend.write(json.dumps(document))
-            self.assertEqual(self.store.get_config("Synthetic").pkey, "synthetic-app-session-only")
+            self.assertEqual(self.store.get_config("Synthetic").pkey, "synthetic-legacy-web-session")
         self.store.backend.write(json.dumps(base))
         self.save("web", PKEY, web_context=context())
         document = json.loads(self.store.backend.read())

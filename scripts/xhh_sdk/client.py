@@ -25,7 +25,6 @@ from .browse import BrowseMixin
 from .config import XhhConfig
 from .exceptions import XhhAPIError, XhhConfigError
 from .interaction import InteractionMixin
-from .groups import GroupMixin
 from .payload import Post
 from .routes import call as _call_route
 from .transport import Transport
@@ -79,7 +78,7 @@ def image_dimensions(data: bytes) -> tuple[int, int] | None:
     return None
 
 
-class XhhClient(GroupMixin, InteractionMixin, BrowseMixin):
+class XhhClient(InteractionMixin, BrowseMixin):
     """Unofficial client for the xiaoheihe creation/upload/browse interfaces.
 
     Creation methods (upload/publish/edit/delete) live here; browse-domain
@@ -189,7 +188,7 @@ class XhhClient(GroupMixin, InteractionMixin, BrowseMixin):
         if not post.draft and not confirm:
             raise XhhConfigError(
                 "post.draft=False publishes for real; pass confirm=True to proceed")
-        if self.config.protocol_mode == "web" and not post.draft:
+        if not post.draft:
             if (type(post.topic_ids) is not list or not post.topic_ids
                     or any(type(topic_id) not in (str, int)
                            or not re.fullmatch(r"[1-9][0-9]{0,29}", str(topic_id))
@@ -215,10 +214,8 @@ class XhhClient(GroupMixin, InteractionMixin, BrowseMixin):
         payload = post.build(protocol=self.config.protocol_mode)
         response = self.transport.signed_request("/bbs/app/api/link/post", payload=payload)
         result = response.get("result", {})
-        identifiers = [result.get("link_id") if isinstance(result, dict) else None]
-        if self.config.protocol_mode == "web":
-            identifiers = [container["link_id"] for container in (response, result)
-                           if isinstance(container, dict) and container.get("link_id") is not None]
+        identifiers = [container["link_id"] for container in (response, result)
+                       if isinstance(container, dict) and container.get("link_id") is not None]
         if (not identifiers or any(type(identifier) not in (int, str)
                 or not re.fullmatch(r"[1-9][0-9]{0,29}", str(identifier))
                 for identifier in identifiers)):
@@ -246,8 +243,6 @@ class XhhClient(GroupMixin, InteractionMixin, BrowseMixin):
     # ---------------------------------------------------------------- read
     def account_info(self) -> dict:
         """Return current-account data; the Web endpoint restores the session."""
-        if self.config.protocol_mode == "app":
-            return super().account_info()
         result = self.transport.signed_request("/account/restore_login").get("result")
         return result if isinstance(result, dict) else {}
 
@@ -350,16 +345,10 @@ class XhhClient(GroupMixin, InteractionMixin, BrowseMixin):
         """
         return _call_route(self, route, query=query, payload=payload)
 
+
     def verify(self) -> dict:
-        """Check the selected signer and draft access, not API account identity."""
-        web = self.config.protocol_mode == "web"
-        sig = (sign_web_request("/bbs/app/link/tree") if web
-               else self.transport.signer.sign("/bbs/app/link/tree"))
-        if not {"_time", "nonce", "hkey", "_rnd"} <= set(sig):
-            raise XhhAPIError("signer did not produce the expected fields")
-        drafts = self.drafts(limit=1)
-        if web:
-            return {"ok": True, "protocol_mode": "web", "signer": "python-web",
-                    "drafts": len(drafts), "draft_access": True,
-                    "api_identity_verified": False}
-        return {"ok": True, "signer": "ok", "drafts": len(drafts)}
+        signature = sign_web_request("/bbs/app/link/tree")
+        if not {"_time", "nonce", "hkey", "_rnd"} <= set(signature):
+            raise XhhAPIError("Web signer did not produce the expected fields")
+        return {"ok": True, "protocol_mode": "web", "signer": "python-web",
+                "drafts": len(self.drafts(limit=1)), "draft_access": True, "api_identity_verified": False}

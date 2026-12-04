@@ -26,17 +26,16 @@
     "web_signer.py": "684793405b16818a0866305afcf27e43c455a5d4e1643b6b35dc9dd9028a24e7"
   },
   "downstream_patches": {
-    "client.py": "Reject a missing or non-object emoji catalog result; accept valid top-level or nested Web post IDs, ignore null alternate slots, and reject malformed or conflicting non-null IDs while preserving App nested-only receipts. Accept PNG, JPEG, and GIF by file magic with matching MIME; carry real upload dimensions; use the 10 MiB skill limit; select the configured post wire protocol.",
-    "payload.py": "Use separate current Creator Web and legacy App form builders. Preserve native data-emoji spans, image-only bodies, real image metadata, covers, declarations, and the independent content and plan axes.",
-    "config.py": "Preserve Web-only user session cookie names, carry the optional selected-account device cookie only on Web, and validate its header-safe characters.",
-    "transport.py": "Use the observed Creator RFC3986 form encoder and UTF-8 content type on the normalized Web post route, while preserving the established encoding for other Web POSTs. Include the existing signer quadruple _rnd only on web post, classify exact recognized failures into closed diagnostics, and protect bound device and session cookies from override.",
-    "accounts.py": "Carry the selected managed device token into runtime configuration; retain typed online identity and SMS phone observations atomically with sessions inside DPAPI records. Accept legacy unknown records and gate evidence-bearing writes as schema 3. Resolve masked same-UID login history with revision checks and exact phone comparison.",
-    "interaction.py": "Use public post_state existence checks for ordinary comment and reply participation on other users' posts; preserve exact first-page root and reply target checks, edit/delete ownership guards, and public visibility uncertainty.",
-    "cli.py": "Preserve session/device output redaction and the own-post canary guard. Record SMS phone provenance only after candidate online UID verification; add read-only account status --phone comparison and shared masked account projection. Keep raw phone and SMS inputs out of output and errors. Include profile UID evidence and reject conflicting returned identities before persisting login provenance.",
-    "exceptions.py": "Add optional SDKDiagnostic values with fixed public Web post diagnostics and no upstream message.",
-    "api_catalog.json": "Update ordinary comment and reply command descriptions to observed-post participation while retaining historical evidence and live-retest flags.",
-    "login.py": "Share supported mainland phone normalization with account lookups and use fixed refusal errors instead of echoing arbitrary login responses.",
-    "secure_phone.py": "Add shared mainland phone normalization while retaining the existing RSA phone encryption implementation."
+    "client.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "payload.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "config.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "transport.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "accounts.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "interaction.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "cli.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "exceptions.py": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "api_catalog.json": "Independent Web-only implementation; current behavior and guards are owned by this repository.",
+    "login.py": "Independent Web-only implementation; current behavior and guards are owned by this repository."
   },
   "web_contract_observation": {
     "date": "2026-11-16",
@@ -50,5 +49,12 @@
       "sha256": "b1eb89a07fc086cf93e218ea6dc9366ee7a7625dd94dbff829fb1f15ef91a265"
     },
     "evidence_scope": "public source and local encoder comparison; live draft acceptance unverified"
+  },
+  "downstream_removed_files": {
+    "groups.py": "App protocol implementation archived in the independent research repository; Web-only runtime.",
+    "secure_phone.py": "App protocol implementation archived in the independent research repository; Web-only runtime.",
+    "signer.py": "App protocol implementation archived in the independent research repository; Web-only runtime.",
+    "signer_bundle.py": "App protocol implementation archived in the independent research repository; Web-only runtime.",
+    "signer_resources.py": "App protocol implementation archived in the independent research repository; Web-only runtime."
   }
 }

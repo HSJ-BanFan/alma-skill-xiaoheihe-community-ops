@@ -32,7 +32,7 @@ python -I -B -X utf8 -S scripts/xhh.py --data-dir "<ISOLATED_DATA_PATH>" preview
 python -I -B -X utf8 -S scripts/xhh.py --data-dir "<ISOLATED_DATA_PATH>" preview-post "<HTML_SPEC_JSON>"
 ```
 
-以上命令预期退出码均为 `0`。文本与 HTML 的输入和输出断言见 [CLI 与预览](features/cli-offline-and-preview.md)。Doctor 必须显示未检查账号、未执行签名器，不能推导登录或线上发布能力。
+以上命令预期退出码均为 `0`。文本与 HTML 的输入和输出断言见 [CLI 与预览](features/cli-offline-and-preview.md)。Doctor 必须显示未检查账号、未执行 Python Web 签名器，不能推导登录或线上发布能力。
 
 需要 Corpus 计划或互动存储契约时读 [Corpus 与互动事实库](features/corpus-and-interaction-store.md)。需要目录查询或消息准备时读 [表情与 compose](features/emojis-and-compose.md)。Corpus plan 允许写入单独的仓外合成存储，不属于上述零状态写入断言。
 
@@ -48,7 +48,7 @@ python -I -B -X utf8 -S scripts/xhh.py --data-dir "<ISOLATED_DATA_PATH>" preview
 
 ## 当前便携性校验的边界
 
-SDK 已独立 Fork，`scripts/xhh_sdk/SNAPSHOT.json` 只记录历史来源（provenance）。`verify_provenance()` 检查历史路径、摘要格式和 LICENSE，SDK Python 的历史摘要不再冻结当前代码。当前运行文件由 wheel 与真实安装环境的字节、成员集合、元数据及 RECORD 闭合检查覆盖。
+SDK 已独立 Fork，`scripts/xhh_sdk/SNAPSHOT.json` 只记录历史来源（provenance）。`verify_provenance()` 检查历史路径、摘要格式和 LICENSE，SDK Python 的历史摘要不再冻结当前代码；已移除 App 模块在快照中明确记录。当前运行文件由 wheel 与真实安装环境的字节、成员集合、元数据及 RECORD 闭合检查覆盖。
 
 `COPY_FOLDERS = ("scripts", "tests", "references", "docs")` 不复制 `.agents/`。`docs/agents/*.md` 到本 Skill 的引用必须保持反引号行内代码路径。仓库根的文档检查覆盖本 Skill 的相对链接，便携副本检查只覆盖实际复制的文档。
 
@@ -60,6 +60,6 @@ SDK 已独立 Fork，`scripts/xhh_sdk/SNAPSHOT.json` 只记录历史来源（pro
 
 报告写明完整 commit SHA、分支、Worktree、核对基线、变更清单、每条命令结果与证据路径。推送、PR 与其他交付动作遵守本次任务授权。
 
-真实登录、发帖、评论、公开可见性、创作者计划审核和 App 签名器在线调用均为 `not_tested`。Windows 运行中的 POSIX 权限、flock、FIFO 与 Unix socket 跳过项不证明跨系统原生验收完成。离线合成证据不替代线上验收。
+真实登录、发帖、评论、公开可见性、创作者计划审核和 其他线上能力均为 `not_tested`。Windows 运行中的 POSIX 权限、flock、FIFO 与 Unix socket 跳过项不证明跨系统原生验收完成。离线合成证据不替代线上验收。
 
 根 `AGENTS.md` 因常设禁令仍缺失，`CLAUDE.md` 与 `bot.json` 也禁止创建或修改。交接保留代理入口缺口，不宣称仓库工作流已完全补齐，不解锁其他阶段。

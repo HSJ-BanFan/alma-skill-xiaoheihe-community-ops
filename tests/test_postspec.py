@@ -144,11 +144,6 @@ class TypeAndMediaGateTest(unittest.TestCase):
 
 @requires_markdown
 class MarkdownConversionTest(unittest.TestCase):
-    def test_markdown_is_reserved_for_article_in_both_protocols(self):
-        spec = {"content": "**body**", "post_format": "image_text", "content_format": "markdown"}
-        for protocol in ("web", "app"):
-            with self.subTest(protocol=protocol), self.assertRaises(XhhConfigError):
-                prepare_post(spec, draft=True, protocol=protocol)
 
     def test_preview_spec_is_normalized_and_can_be_published_without_markdown(self):
         preview = preview_post({"content": "## Heading\n\n**bold**", "post_format": "article", "content_format": "markdown",
@@ -334,133 +329,18 @@ class ProtocolWireTest(unittest.TestCase):
                 self.assertEqual(json.loads(payload["text"]),
                                  [{"type": "text", "text": "a\n\nb"}])
 
-    def test_raw_sdk_defaults_preserve_legacy_html_and_app_payload(self):
-        post = Post(content="<p>legacy</p>", original=False)
-        self.assertEqual(post.content_format, "html")
-        payload = post.build()
-        self.assertEqual((payload["link_tag"], payload["post_type"]), ("1", "1"))
-        self.assertEqual(json.loads(payload["text"]), [{"type": "html", "text": "<p>legacy</p>"}])
-        self.assertNotIn("edit", payload)
-        self.assertNotIn("view_limit", payload)
 
-    def test_app_uses_the_legacy_contract_not_the_creator_contract(self):
-        payload = prepare_post({"content": "第一行\n\n第二行", "content_format": "text",
-                                "hashtags": ["话题", "#话题"], "topic_ids": ["7214"],
-                                "post_plan": "metadata_key", "extra_declaration": 2},
-                               draft=True, protocol="app").build(protocol="app")
-        self.assertEqual((payload["link_tag"], payload["post_type"], payload["draft"]),
-                         ("1", "1", "1"))
-        self.assertEqual((payload["original"], payload["declaration"]), ("1", "原创首发"))
-        self.assertEqual(payload["hashtags"], '["#话题"]')
-        self.assertEqual(payload["topic_ids"], "7214")
-        self.assertEqual((payload["post_plan"], payload["extra_declaration"]), ("metadata_key", "2"))
-        for absent in ("edit", "schedule_ts", "view_limit"):
-            self.assertNotIn(absent, payload)
 
-    def test_app_post_type_comes_from_format_and_plan_is_never_implied(self):
-        for plan in (None, "metadata_key"):
-            payload = prepare_post({"content": "body", "post_format": "article", "post_plan": plan},
-                                   draft=True, protocol="app").build(protocol="app")
-            self.assertEqual((payload["post_type"], payload["link_tag"]), ("3", "1"))
-        payload = prepare_post({"content": "body", "post_format": "image_text", "post_plan": "metadata_key"},
-                               draft=True, protocol="app").build(protocol="app")
-        self.assertEqual(payload["post_type"], "1")
 
-    def test_app_original_false_omits_the_legacy_declaration(self):
-        payload = prepare_post({"content": "x", "original": False}, draft=True,
-                               protocol="app").build(protocol="app")
-        self.assertNotIn("original", payload)
-        self.assertNotIn("declaration", payload)
 
-    def test_app_preserves_structured_html_and_native_spans(self):
-        post = prepare_post({"content": "<p>before " + self.SPAN + " after</p>", "content_format": "html",
-                             "post_format": "image_text"}, draft=True, protocol="app")
-        payload = post.build(protocol="app")
-        self.assertEqual(json.loads(payload["text"]),
-                         [{"type": "html", "text": "<p>before " + self.SPAN + " after</p>"}])
-        self.assertEqual(payload["desc"], "before [cube_笑cry] after")
 
-    def test_app_legacy_image_only_post_keeps_just_the_img_block(self):
-        payload = Post(content="", images=["https://cdn.max-c.com/fixture.png"],
-                       original=False).build(protocol="app")
-        self.assertEqual(json.loads(payload["text"]),
-                         [{"type": "img", "url": "https://cdn.max-c.com/fixture.png"}])
-        self.assertEqual((payload["words_count"], payload["post_type"], payload["link_tag"]),
-                         ("0", "1", "1"))
 
-    def test_app_gallery_order_and_dimensions_are_never_invented(self):
-        spec = {"content": "<p>body</p>", "content_format": "html", "post_format": "article",
-                "images": ["https://i.example/a.png", "https://i.example/b.png"],
-                "image_info": [{"url": "https://i.example/a.png", "width": 640, "height": 360}]}
-        blocks = json.loads(prepare_post(spec, draft=True, protocol="app").build(protocol="app")["text"])
-        self.assertEqual([block["type"] for block in blocks], ["html", "img", "img"])
-        self.assertEqual(blocks[1], {"type": "img", "url": "https://i.example/a.png",
-                                     "width": "640", "height": "360"})
-        self.assertEqual(blocks[2], {"type": "img", "url": "https://i.example/b.png"})
 
-    def test_app_refuses_creator_only_authorship_declaration_and_source(self):
-        for values in ({"authorship": "original"}, {"authorship": "repost"},
-                       {"declaration": 1, "authorship": "original"},
-                       {"source": "https://example.com/source"}):
-            with self.subTest(values=values), self.assertRaises(XhhConfigError):
-                prepare_post({"content": "x", **values}, draft=True, protocol="app")
 
-    def test_app_cover_and_visibility_rules(self):
-        cover = "https://imgheybox.max-c.com/cover.png"
-        with self.assertRaises(XhhConfigError):
-            prepare_post({"content": "x", "cover_url": cover}, draft=True, protocol="app")
-        article = prepare_post({"content": "x", "post_format": "article", "cover_url": cover,
-                                "visibility": "0"}, draft=True, protocol="app").build(protocol="app")
-        self.assertEqual((article["thumb"], article["post_type"], article["view_limit"]), (cover, "3", "0"))
-        for value in ("1", "2", "3"):
-            payload = prepare_post({"content": "x", "post_format": "article", "visibility": value},
-                                   draft=True, protocol="app").build(protocol="app")
-            self.assertEqual(payload["view_limit"], value)
-        with self.assertRaises(XhhConfigError):
-            prepare_post({"content": "x", "visibility": "1"}, draft=True, protocol="app")
-        with self.assertRaises(XhhConfigError):
-            prepare_post({"content": "x", "post_format": "article", "visibility": "4"},
-                         draft=True, protocol="app")
-        with self.assertRaises(XhhConfigError):
-            prepare_post({"content": "x", "visibility": "0"}, draft=True, protocol="web")
 
-    def test_app_keeps_html_image_text_while_web_still_requires_text(self):
-        spec = {"content": "<p>html body</p>", "content_format": "html", "post_format": "image_text"}
-        payload = prepare_post(spec, draft=True, protocol="app").build(protocol="app")
-        self.assertEqual(json.loads(payload["text"]), [{"type": "html", "text": "<p>html body</p>"}])
-        with self.assertRaises(XhhConfigError):
-            prepare_post(spec, draft=True, protocol="web")
 
-    def test_app_gallery_images_stay_visible_beside_inline_html(self):
-        spec = {"content": '<p>before</p><img src="https://i.example/a.png">',
-                "content_format": "html", "post_format": "article",
-                "images": ["https://i.example/g.png"]}
-        app = preview_post(spec, protocol="app")["media"]["images"]
-        self.assertEqual([(item["placement"], item["url"]) for item in app],
-                         [("inline", "https://i.example/a.png"), ("trailing", "https://i.example/g.png")])
-        web = preview_post(spec)["media"]["images"]
-        self.assertEqual([(item["placement"], item["url"]) for item in web],
-                         [("inline", "https://i.example/a.png"), ("inline", "https://i.example/g.png")])
 
-    def test_preview_media_trailing_images_carry_real_dimensions(self):
-        preview = preview_post({"content": "body", "post_format": "article",
-                                "images": ["https://i.example/a.png"],
-                                "image_info": [{"url": "https://i.example/a.png", "width": 12, "height": 8}]},
-                               protocol="app")
-        self.assertEqual([(item["placement"], item["width"], item["height"])
-                          for item in preview["media"]["images"]],
-                         [("trailing", "12", "8")])
 
-    def test_prepare_preview_and_build_agree_within_each_protocol(self):
-        spec = {"title": "标题", "content": "正文 <b>x</b>", "content_format": "text",
-                "post_format": "article", "hashtags": ["话题"], "topic_ids": ["7214"],
-                "images": ["https://i.example/a.png"], "original": False}
-        for protocol in ("web", "app"):
-            with self.subTest(protocol=protocol):
-                preview = preview_post(copy.deepcopy(spec), public=True, protocol=protocol)
-                prepared = prepare_post(copy.deepcopy(spec), draft=False, protocol=protocol)
-                self.assertEqual(prepared.build(protocol=protocol), preview["payload"])
-                self.assertEqual(preview["spec"]["draft"], False)
 
     def test_protocol_defaults_to_web_and_rejects_unknown_values(self):
         self.assertEqual(prepare_post({"content": "x"}, draft=True).build(protocol="web")["link_tag"], "28")

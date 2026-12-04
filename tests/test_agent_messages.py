@@ -172,16 +172,6 @@ class AgentMessageTests(unittest.TestCase):
         self.assertEqual(checked["data"]["native_render"]["status"], "unknown")
         self.assertEqual(checked["data"]["public_visibility"], "not_checked")
 
-    def test_prepared_change_or_protocol_mismatch_cannot_send(self):
-        prepared = self.prepare()
-        prepared["spec"]["content"][0]["id"] = "cube:43"
-        code, value = self.send(prepared)
-        self.assertEqual(code, 1)
-        self.assertEqual(value["error"]["code"], "prepared_message_changed")
-        app = compose({"kind": "post", "content": [{"type": "native_emoji", "id": "cube:32"}]}, self.data, protocol="app")
-        code, value = self.send(app)
-        self.assertEqual(value["error"]["code"], "prepared_protocol_mismatch")
-        self.assertFalse(any(call[0] == "/bbs/app/api/link/post" for call in self.platform.calls))
 
     def test_unknown_emoji_and_unconfirmed_send_do_not_write(self):
         with self.assertRaises(MessageError):
@@ -387,47 +377,8 @@ class AgentMessageTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def test_app_composed_post_sends_the_previewed_native_spans(self):
-        self.use_app_config()
-        prepared = compose({"kind": "post", "post_format": "image_text",
-                            "content": [{"type": "text", "text": "before "},
-                                        {"type": "native_emoji", "id": "cube:32"}]},
-                           self.data, protocol="app")
-        records = []
-        code, result = self.signed_send(prepared, records)
-        self.assertEqual(code, 0, result)
-        route, wire = next((route, payload) for route, payload in records if route == "/bbs/app/api/link/post")
-        blocks = json.loads(wire["text"])
-        self.assertEqual(blocks, prepared["preview"]["blocks"])
-        self.assertEqual(blocks[0]["type"], "html")
-        self.assertIn('data-emoji="cube_笑cry"', blocks[0]["text"])
-        self.assertEqual((wire["link_tag"], wire["post_type"]), ("1", "1"))
-        for absent in ("edit", "schedule_ts", "view_limit"):
-            self.assertNotIn(absent, wire)
-        self.assertTrue(any(route.rstrip("/") == "/account/info"
-                            for route, _ in records))
 
-    def test_app_article_visibility_cover_and_declaration_reach_the_legacy_wire(self):
-        self.use_app_config()
-        cover = "https://imgheybox.max-c.com/cover.png"
-        prepared = compose({"kind": "post", "post_format": "article", "visibility": "0",
-                            "cover_url": cover, "original": False,
-                            "content": [{"type": "text", "text": "body"}]}, self.data, protocol="app")
-        records = []
-        code, result = self.signed_send(prepared, records)
-        self.assertEqual(code, 0, result)
-        wire = next(payload for route, payload in records if route == "/bbs/app/api/link/post")
-        self.assertEqual((wire["link_tag"], wire["post_type"], wire["view_limit"], wire["thumb"]),
-                         ("1", "3", "0", cover))
-        self.assertNotIn("original", wire)
-        self.assertNotIn("declaration", wire)
 
-    def test_app_compose_refuses_creator_only_fields_and_dynamic_visibility(self):
-        for values in ({"authorship": "original"}, {"declaration": 1, "authorship": "repost"},
-                       {"source": "https://example.com/source"}, {"visibility": "1"}):
-            with self.subTest(values=values), self.assertRaises(MessageError):
-                compose({"kind": "post", "content": [{"type": "text", "text": "x"}], **values},
-                        self.data, protocol="app")
 
 
     def test_post_readback_matches_the_expected_author_as_well_as_body(self):

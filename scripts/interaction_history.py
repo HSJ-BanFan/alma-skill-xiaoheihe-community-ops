@@ -92,7 +92,7 @@ def position(value):
 
 def request_provenance(value):
     value = value if isinstance(value, dict) else {}
-    return {"protocol": value.get("protocol") if value.get("protocol") in ("app", "web") else None,
+    return {"protocol": value.get("protocol") if value.get("protocol") in ("web",) else None,
             "page": value.get("page") if type(value.get("page")) is int and value["page"] > 0 else None,
             "limit": value.get("limit") if type(value.get("limit")) is int and value["limit"] > 0 else None,
             "sort": value.get("sort") if value.get("sort") in ("hot", "time_aes", "time_desc") else None,
@@ -103,7 +103,7 @@ def source_evidence(value):
     if not isinstance(value, dict):
         return {}
     result = {}
-    choices = {"route": SOURCE_ROUTES, "protocol": ("app", "web"), "reader": ("native", "website"),
+    choices = {"route": SOURCE_ROUTES, "protocol": ("web",), "reader": ("website",),
                "actor_origin": ("explicit_user_fields", "verified_own_comment_endpoint"),
         "post_id_source": ("caller", "unknown", "verified_own_list_reference")}
     for key, allowed in choices.items():

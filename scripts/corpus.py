@@ -22,7 +22,6 @@ from xhh_sdk.exceptions import (
     XhhConfigError,
     XhhError,
     XhhRateLimitError,
-    XhhSignerError,
     XhhTransportError,
 )
 
@@ -36,7 +35,7 @@ class CorpusBudget:
         query_id=None,
         frame_key=None,
         role="page",
-        protocol="app",
+        protocol="web",
     ):
         self.store = store
         self.lease = lease
@@ -261,8 +260,7 @@ def stop_for_error(error) -> StopDecision:
             True,
         )
     if isinstance(error, (
-            XhhCaptchaError, XhhRateLimitError, XhhAuthError,
-            XhhSignerError)):
+            XhhCaptchaError, XhhRateLimitError, XhhAuthError)):
         return StopDecision(
             "blocked_human",
             getattr(error, "code", "platform_error"),
@@ -296,7 +294,7 @@ def stop_for_error(error) -> StopDecision:
         blocked = code in {
             "session_missing", "session_expired", "signer_error",
             "risk_token_missing", "account_identity_unbound",
-            "app_session_missing", "web_session_missing",
+            "web_session_missing",
             "account_identity_not_verified",
         }
         return StopDecision(

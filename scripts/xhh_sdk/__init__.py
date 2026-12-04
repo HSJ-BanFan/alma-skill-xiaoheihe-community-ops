@@ -11,13 +11,11 @@ from .exceptions import (
     XhhConfigError,
     XhhError,
     XhhRateLimitError,
-    XhhSignerError,
     XhhTransportError,
 )
 from .interaction import InteractionMixin
 from .payload import Post, plain_text
 from .routes import VERIFIED_READ_ROUTES, is_verified_read
-from .signer import Signer
 from .transport import Transport, cos_authorization
 from .web_auth import WebAuthSession, WebAuthError, QrChallenge, QrState, VerifiedWebSession
 from .web_context import WebAuthContext, WebPublicParams, WebSessionContext
@@ -37,7 +35,6 @@ __all__ = [
     "VerifiedWebSession",
     "Post",
     "InteractionMixin",
-    "Signer",
     "Transport",
     "VERIFIED_READ_ROUTES",
     "cos_authorization",
@@ -45,7 +42,6 @@ __all__ = [
     "plain_text",
     "XhhError",
     "XhhConfigError",
-    "XhhSignerError",
     "XhhTransportError",
     "XhhAuthError",
     "XhhRateLimitError",

@@ -33,7 +33,6 @@ from xhh_sdk.exceptions import (
     XhhAuthError,
     XhhCaptchaError,
     XhhRateLimitError,
-    XhhSignerError,
     XhhTransportError,
 )
 
@@ -43,7 +42,7 @@ def manifest(*query_ids, requests=10, new_records=20, pages=2):
         "schema_version": 1,
         "run_id": "runner-run",
         "account": {"alias": "fixture", "uid": "101"},
-        "reader": {"protocol": "app", "page_size": 5},
+        "reader": {"protocol": "web", "page_size": 5},
         "limits": {
             "requests": requests,
             "seconds": 30,
@@ -65,7 +64,7 @@ def manifest(*query_ids, requests=10, new_records=20, pages=2):
 class Client:
     def __init__(self, handler):
         self.config = XhhConfig(
-            pkey="fixture", heybox_id="101", protocol_mode="app")
+            pkey="fixture", heybox_id="101", protocol_mode="web")
         self.transport = self
         self.handler = handler
         self.calls = []
@@ -490,7 +489,7 @@ class CorpusRunnerTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=first["request_limit"],
         )
         contents = [
@@ -511,7 +510,7 @@ class CorpusRunnerTests(unittest.TestCase):
             coverage=coverage(
                 {"has_more": True}, count=5, position=0),
             evidence=(PageEvidence(
-                "/fixture", "app", 1.0, "101", True, "session"),),
+                "/fixture", "web", 1.0, "101", True, "session"),),
             current_position=position,
             next_position=Position("offset", 5),
         )
@@ -563,7 +562,7 @@ class CorpusRunnerTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=first["request_limit"],
         )
         contents = [
@@ -584,7 +583,7 @@ class CorpusRunnerTests(unittest.TestCase):
             coverage=coverage(
                 {"has_more": True}, count=5, position=0),
             evidence=(PageEvidence(
-                "/fixture", "app", 1.0, "101", True, "session"),),
+                "/fixture", "web", 1.0, "101", True, "session"),),
             current_position=position,
             next_position=Position("offset", 5),
         )
@@ -642,7 +641,7 @@ class CorpusRunnerTests(unittest.TestCase):
             key = frame_key(query, position, manifest.reader)
             token = store.reserve_attempt(
                 lease, query_id=query.query_id, frame_key=key,
-                role="page", protocol="app",
+                role="page", protocol="web",
                 invocation_limit=lease["request_limit"])
             store.settle_attempt(lease, token, success=True)
             content = {"id": "9", "title": "pending"}
@@ -652,7 +651,7 @@ class CorpusRunnerTests(unittest.TestCase):
                 coverage=coverage(
                     {"has_more": False}, count=1, position=0),
                 evidence=(PageEvidence(
-                    "/fixture", "app", 1.0, "101", True, "session"),),
+                    "/fixture", "web", 1.0, "101", True, "session"),),
                 current_position=position,
                 next_position=None,
             )
@@ -703,7 +702,7 @@ class CorpusRunnerTests(unittest.TestCase):
             "runner-run", "staged-first", max_requests=2)
         identity = Client(lambda *args: None)
         CorpusBudget(
-            store, first, role="identity", protocol="app").call(
+            store, first, role="identity", protocol="web").call(
                 identity, lambda: {"userid": "101"})
         query = parsed.queries[0]
         position = Position("offset", 0)
@@ -713,7 +712,7 @@ class CorpusRunnerTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=first["request_limit"],
         )
         content = {"id": "9", "title": "staged"}
@@ -723,7 +722,7 @@ class CorpusRunnerTests(unittest.TestCase):
             coverage=coverage(
                 {"has_more": False}, count=1, position=0),
             evidence=(PageEvidence(
-                "/fixture", "app", 1.0, "101", True, "session"),),
+                "/fixture", "web", 1.0, "101", True, "session"),),
             current_position=position,
             next_position=None,
         )
@@ -769,7 +768,7 @@ class CorpusRunnerTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         content = {"id": "9", "title": "staged"}
@@ -779,7 +778,7 @@ class CorpusRunnerTests(unittest.TestCase):
             coverage=coverage(
                 {"has_more": False}, count=1, position=0),
             evidence=(PageEvidence(
-                "/fixture", "app", 1.0, "101", True, "session"),),
+                "/fixture", "web", 1.0, "101", True, "session"),),
             current_position=position,
             next_position=None,
         )
@@ -806,7 +805,7 @@ class CorpusRunnerTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         content = {"id": "9", "title": "pending"}
@@ -816,7 +815,7 @@ class CorpusRunnerTests(unittest.TestCase):
             coverage=coverage(
                 {"has_more": False}, count=1, position=0),
             evidence=(PageEvidence(
-                "/fixture", "app", 1.0, "101", True, "session"),),
+                "/fixture", "web", 1.0, "101", True, "session"),),
             current_position=position,
             next_position=None,
         )
@@ -889,7 +888,7 @@ class CorpusRunnerTests(unittest.TestCase):
             query_id=query.query_id,
             frame_key=key,
             role="page",
-            protocol="app",
+            protocol="web",
             invocation_limit=lease["request_limit"],
         )
         content = {"id": "9", "title": "pending"}
@@ -899,7 +898,7 @@ class CorpusRunnerTests(unittest.TestCase):
             coverage=coverage(
                 {"has_more": False}, count=1, position=0),
             evidence=(PageEvidence(
-                "/fixture", "app", 1.0, "101", True, "session"),),
+                "/fixture", "web", 1.0, "101", True, "session"),),
             current_position=position,
             next_position=None,
         )
@@ -1010,7 +1009,6 @@ class CorpusRunnerTests(unittest.TestCase):
         errors = [
             XhhRateLimitError("rate limited"),
             XhhAuthError("session expired"),
-            XhhSignerError("signer unavailable"),
             XhhAPIError("policy rejected", retry_allowed=False),
         ]
         for error in errors:

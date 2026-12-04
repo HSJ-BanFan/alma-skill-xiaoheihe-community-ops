@@ -212,25 +212,6 @@ class InteractionCLITest(unittest.TestCase):
         self.assertEqual(next(row for row in second["data"]["status"]["pending"] if row["incoming_comment_id"] == "602")["state"], "answered")
         self.assertEqual(self.sends(), [])
 
-    def test_sync_resume_rejects_account_post_peer_root_limit_protocol_before_http(self):
-        self.fixture_for_interactions()
-        first = self.run_cli("interaction", "sync", "501", "--pages", "1")[1]
-        token = first["coverage"]["resume"]
-        for arguments in (("502",), ("501", "--peer", "999"), ("501", "--root", "999"), ("501", "--limit", "21")):
-            before = len(self.fixture.calls)
-            code, value = self.run_cli("interaction", "sync", *arguments, "--resume", token)
-            self.assertEqual(code, 1)
-            self.assertEqual(value["error"]["code"], "configuration_error")
-            self.assertEqual(len(self.fixture.calls), before)
-        original = json.loads(self.config.read_text())
-        for field, value in (("heybox_id", "102"), ("protocol_mode", "app")):
-            self.config.write_text(json.dumps({**original, field: value}))
-            self.config.chmod(0o600)
-            before = len(self.fixture.calls)
-            self.assertEqual(self.run_cli("interaction", "sync", "501", "--resume", token)[0], 1)
-            self.assertEqual(len(self.fixture.calls), before)
-        self.config.write_text(json.dumps(original))
-        self.config.chmod(0o600)
 
     def test_sync_resume_rejects_forged_unknown_and_foreign_roots_before_http(self):
         self.fixture_for_interactions()

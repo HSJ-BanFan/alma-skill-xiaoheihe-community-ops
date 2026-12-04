@@ -25,10 +25,10 @@ description: 浏览或操作小黑盒社区时使用：公开热榜、信息流�
 
 ## 账号与输出
 
-全局 `--data-dir`、`--account`、`--config`、`--env`、`--protocol` 放在子命令前。状态目录优先级为 `--data-dir`、`XHH_DATA_DIR`、`~/.xiaoheihe-tools`。
+Web 是唯一协议，默认无需 `--protocol`；可选 `--protocol web` 保持兼容。全局 `--data-dir`、`--account`、`--config`、`--env`、`--protocol` 放在子命令前。状态目录优先级为 `--data-dir`、`XHH_DATA_DIR`、`~/.xiaoheihe-tools`。
 省略账号选择器时，唯一可加载会话账号自动选中，响应 `meta.account_selected.auto_selected=true`。这是本地会话证据；在线有效性仍需实际核验。
 受保护命令有零个或多个有效账号时返回可选别名；用 `xhh account list`、`xhh --account <alias> account-info` 选择。工具只查当前数据目录。
-空目录的公开 Web 读取自动使用内存公共上下文；`emojis list/search/get` 始终离线。显式选择器与协议保持原有约束。
+已有 schema 1～4 的 Web 会话与 Web context 可直接复用，读取不改写旧库；兼容读取忽略旧 App 凭据、号码和签名器设置。空目录的公开 Web 读取自动使用内存公共上下文；`emojis list/search/get` 始终离线。显式选择器保持原有约束。
 `account-info`、`inbox`、`my-posts`、`my-comments`、`drafts` 默认 `version: 2` 精简视图；加 `--raw` 返回原有未投影响应（仍进行凭据脱敏）。
 收件箱的 `reply_target` 给出帖子 ID 和目标 CID；`incoming_comment.root_id` 已知时传 `--root`，未知时确认发送会读取所选页面定位根楼层。
 `quick-reply` 接受 `--page/--limit/--sort/--cursor`；超出所选页面的目标须提供读评论所得根 ID 与分页参数。

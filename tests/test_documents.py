@@ -46,12 +46,6 @@ class DocumentTests(unittest.TestCase):
                                               {"type": "img", "url": url}, {"type": "html", "text": "after"}]}, {})
         self.assertEqual(sum(block["type"] == "image" for block in post["body"]["blocks"]), 2)
 
-    def test_legacy_app_article_gallery_image_is_not_web_metadata(self):
-        url = "https://example.com/a.png"
-        post = document({"id": 123, "link_tag": 1, "text": [
-            {"type": "html", "text": f'<img src="{url}">'},
-            {"type": "img", "url": url}]}, {})
-        self.assertEqual(sum(block["type"] == "image" for block in post["body"]["blocks"]), 2)
 
     def test_empty_article_never_uses_excerpt_as_body(self):
         post = document({"linkid": 123, "is_article": 1, "description": "a summary", "text": ""}, {})

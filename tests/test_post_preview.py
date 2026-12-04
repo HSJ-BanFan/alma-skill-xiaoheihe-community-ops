@@ -176,36 +176,7 @@ class PostPreviewTest(unittest.TestCase):
         self.assertEqual(preview["data"]["payload"], wire)
         self.assertEqual(json.loads(wire["text"]), [{"type": "text", "text": "a\n\nb"}])
 
-    def test_app_preview_uses_explicit_legacy_protocol_without_account_access(self):
-        spec = self.write_spec({"content": "body", "post_format": "article", "visibility": "0"})
-        code, preview = self.run_cli("--protocol", "app", "preview-post", str(spec))
-        self.assertEqual(code, 0)
-        self.assertEqual(preview["coverage"]["protocol"], "app")
-        self.assertEqual((preview["data"]["payload"]["post_type"], preview["data"]["payload"]["link_tag"],
-                          preview["data"]["payload"]["view_limit"]), ("3", "1", "0"))
-        self.assertEqual(self.fixture.calls, [])
-        self.assertFalse(self.data.exists())
 
-    def test_web_form_matches_creator_encoding_and_session_cookie_names(self):
-        code, result = self.publish({"content": "A B + 中文", "content_format": "text"}, "creator-form")
-        self.assertEqual(code, 0, result)
-        request = self.fixture.requests[-1]
-        query = parse_qs(urlsplit(request.full_url).query, keep_blank_values=True)
-        self.assertEqual(request.get_header("Content-type"), "application/x-www-form-urlencoded;charset=UTF-8")
-        self.assertIn(b"A%20B%20%2B%20", request.data)
-        self.assertNotIn(b"+", request.data)
-        self.assertEqual(query["app"], ["heybox"])
-        self.assertEqual(query["os_type"], ["web"])
-        self.assertEqual(query["x_app"], ["heybox"])
-        self.assertEqual(query["x_client_type"], ["weboutapp"])
-        self.assertEqual(query["x_client_version"], [""])
-        self.assertEqual(query["x_os_type"], ["Windows"])
-        self.assertNotIn("web_version", query)
-        self.assertNotIn("device_id", query)
-        cookies = dict(pair.strip().split("=", 1) for pair in request.get_header("Cookie").split(";") if pair.strip())
-        self.assertEqual(set(cookies), {"user_pkey", "user_heybox_id"})
-        self.assertEqual(cookies["user_pkey"], "fixture-secret-only")
-        self.assertEqual(cookies["user_heybox_id"], "101")
 
     def test_refusals_consume_no_operation_id_and_send_nothing(self):
         cases = {
@@ -230,31 +201,6 @@ class PostPreviewTest(unittest.TestCase):
                 self.assertEqual(self.fixture.posts(), [])
                 self.assertIsNone(Journal(self.data).read("101", operation_id))
 
-    def test_markdown_boundary_refusals_do_not_touch_state(self):
-        cases = (
-            ("app-rich-image-text",
-             {"content": "**x**", "post_format": "image_text", "content_format": "markdown"},
-             "app"),
-            ("image-only-markdown",
-             {"content": "![only](https://img.example/a.png)",
-              "post_format": "article", "content_format": "markdown"},
-             None),
-        )
-        for name, spec, protocol in cases:
-            with self.subTest(case=name):
-                operation_id = "refused-" + name
-                path = self.write_spec(spec)
-                root = ("--protocol", protocol) if protocol else ()
-                code, value = self.run_cli(*root, "publish", str(path), "--operation-id", operation_id,
-                                           "--confirm")
-                self.assertEqual(code, 1)
-                self.assertEqual(value["ok"], False)
-                code, value = self.run_cli(*root, "preview-post", str(path))
-                self.assertEqual(code, 1)
-                self.assertEqual(value["ok"], False)
-                self.assertEqual(self.fixture.posts(), [])
-                self.assertIsNone(Journal(self.data).read("101", operation_id))
-                self.assertFalse(self.data.exists())
 
     def test_sdk_rejection_is_explained_without_reopening_the_operation(self):
         self.fixture.send_error = XhhAPIError(

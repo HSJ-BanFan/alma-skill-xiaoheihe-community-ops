@@ -15,7 +15,7 @@ python -I -X utf8 "<skill>/scripts/xhh.py" --data-dir "<data>" emojis get cube:4
 
 返回项有官方名称、短码、用法、含义说明、注意事项和来源。`annotation_status=suggested` 表示用法说明仍是建议；`unannotated` 表示只有官方名称。需要确认图意时查看实际预览。`rank_score` 不表示选择正确的概率。`--offset` 和 `next_offset` 用于继续目录查询。
 
-原生表情使用工具返回的 ID。Web 文章正文和旧 App 帖子使用官方 HTML 标签，Web 图文、一级评论和本工具支持的楼中楼使用完整短码。`compose` 的本地 HTML 预览与最终 wire 表示可以不同；短码读回匹配不能证明图标已显示，查看 `verify` 的渲染证据状态。目录不创建新的官方原生表情。
+原生表情使用工具返回的 ID。Web 文章正文使用官方 HTML 标签，Web 图文、一级评论和本工具支持的楼中楼使用完整短码。`compose` 的本地 HTML 预览与最终 wire 表示可以不同；短码读回匹配不能证明图标已显示，查看 `verify` 的渲染证据状态。目录不创建新的官方原生表情。
 
 ## 构建帖子
 
@@ -38,9 +38,9 @@ python -I -X utf8 "<skill>/scripts/xhh.py" --data-dir "<data>" emojis get cube:4
 python -I -X utf8 "<skill>/scripts/xhh.py" --data-dir "<data>" compose spec.json --dry-run --out prepared.json --preview-file preview.html
 ```
 
-`compose` 没有平台写入。它输出准备结果和文字、结构预览。HTML 预览把官方贴图嵌入文件，首次获取贴图需要网络和 Pillow，生成后可离线查看。只有原生表情的帖子也有有效内容。`--protocol app` 可明确准备 App 协议内容；发送时使用相同协议。
+`compose` 没有平台写入。它输出准备结果和文字、结构预览。HTML 预览把官方贴图嵌入文件，首次获取贴图需要网络和 Pillow，生成后可离线查看。只有原生表情的帖子也有有效内容。准备和发送均使用 Web。
 
-准备结果绑定编码版本。Web 投稿编码变化后，旧准备结果会拒绝发送；从保留的原始 spec 重新 `compose`。原稿不会被自动修改，旧 App、评论和回复的编码版本保持原值。
+准备结果绑定编码版本。Web 投稿编码变化后，旧准备结果会拒绝发送；从保留的原始 spec 重新 `compose`。原稿不会被自动修改，评论和回复的编码版本保持原值；旧 App 准备结果不再支持发送。
 
 ## 登记自制图片贴纸
 

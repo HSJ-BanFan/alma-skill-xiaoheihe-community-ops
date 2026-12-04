@@ -273,8 +273,8 @@ class CreatorAnalyticsTest(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 xhh.parser().parse_args(["creator-stats", *arguments])
 
-    def test_app_session_is_rejected_without_network(self):
-        self.config.protocol_mode = "app"
+    def test_invalid_web_config_is_rejected_without_network(self):
+        self.config.heybox_id = "invalid"
         with self.assertRaises(XhhConfigError):
             self.execute()
         self.assertEqual(self.platform.calls, [])
