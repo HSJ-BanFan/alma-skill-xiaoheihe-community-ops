@@ -42,6 +42,8 @@ python -I -X utf8 scripts/xhh.py preview-post post.json
 
 浏览工具提供结构化正文、完整性证据、社区发现、评论上下文、预算续读、作者与收藏导航以及账号隔离的公开观察快照。媒体预览按需安装 `requirements-media.txt`。读取输出版本为 `2`，`post/comments` 数据结构已更新；原始平台响应通过 `--raw` 按需取得。
 
+`creator-stats` 使用 Web 会话读取自己账号的创作者指标，支持曝光、浏览、互动、稿件净增粉丝趋势、周期对比和近期样本排行。`--days`、`--limit` 和 `--raw` 的范围及指标口径见 [创作者数据分析](docs/CREATOR_ANALYTICS.md)。
+
 `corpus` 命令把多个社区、搜索词和话题纳入一个可恢复 run。Manifest 固定账号、协议、查询、过滤和配额，请求、时间、页数和唯一记录都有硬上限。每页内容、同页余量、实体去重、查询 membership 和待交付引用在同一事务保存。`corpus status` 不需要账号。验证码或限流会让整个 run 停在 `blocked_human`，恢复需要显式 `--acknowledge-block`。Corpus v1 收集公开条目，不批量抓取正文。正文仍由 `post` 的 `native`、`website`、`html` 或 `auto` reader 单独读取。
 
 原生表情工具提供官方创作者目录快照、关键词与含义检索、原图裁剪预览，以及已知标签和短码的读取归一化。`compose` 接收文字、原生表情 ID 和登记过的图片贴纸 ID，生成准备结果与自包含 HTML 预览。`send` 复用原有账号核对和操作 ID 去重，`verify` 分别报告读回一致性、公开可见性与图标渲染范围。流程见 [表情内容](references/EMOJIS.md)。

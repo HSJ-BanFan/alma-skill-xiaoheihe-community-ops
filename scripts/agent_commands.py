@@ -17,7 +17,7 @@ from xhh_sdk.exceptions import XhhConfigError
 ROOTS = {"describe", "emojis", "stickers", "compose", "send", "verify"}
 OFFLINE_COMMANDS = {"preview-post"}
 AUTH_ROOTS = {"send", "verify"}
-READ_COMMANDS = {"post", "comments", "thread", "feed", "inbox", "interaction", "creator-options"}
+READ_COMMANDS = {"post", "comments", "thread", "feed", "inbox", "interaction", "creator-options", "creator-stats"}
 CREATOR_URL = "https://creator.xiaoheihe.cn/creator"
 
 

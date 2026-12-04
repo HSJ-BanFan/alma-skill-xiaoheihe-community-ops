@@ -33,6 +33,7 @@ from corpus_cli import dispatch as dispatch_corpus
 from corpus_cli import register as register_corpus
 from emoji_catalog import EmojiError
 from messages import MessageError
+import creator_analytics
 
 WRITES = {"comment", "reply", "like", "favourite", "unfavourite", "delete-comment", "delete-post", "upload", "publish", "send"}
 
@@ -114,6 +115,7 @@ def parser():
     command.add_argument("--public", action="store_true", help="compile the public draft value; no account or send")
     browser.register(commands)
     register_corpus(commands)
+    creator_analytics.register(commands)
     agent_commands.register(commands)
     for name in sorted(WRITES - {"send"}):
         command = commands.add_parser(name)
@@ -310,7 +312,7 @@ def emit(ok, kind, data=None, *, coverage=None, error=None, secret=""):
         browser.COMMANDS
         | {"asset", "snapshot", "interaction"}
         | agent_commands.ROOTS
-        | {"corpus"}
+        | {"corpus", "creator-stats"}
     ) else 1
     print(json.dumps(redact({"version": version, "ok": ok, "kind": kind, "data": data,
                      "coverage": coverage or {}, "error": error}, secret), ensure_ascii=False), flush=True)
@@ -509,6 +511,8 @@ def main(argv=None, *, client_factory=XhhClient):
                 store, uid, args.name, pending_snapshot, args.command)
         if args.command == "preview-post":
             return preview_command(args)
+        if args.command == "creator-stats" and args.protocol is None:
+            args.protocol = "web"
         config = load_config(args)
         secret = (config.pkey, config.risk_token)
         interactions = InteractionHistory(args.data_dir)
@@ -713,6 +717,8 @@ def main(argv=None, *, client_factory=XhhClient):
                     sanitize=lambda value: redact(value, secret))
             except (sqlite3.Error, OSError, XhhConfigError) as error:
                 coverage["interaction_capture"] = {"persisted": False, "reason": "interaction_cache_incomplete", "error_type": type(error).__name__}
+        elif args.command == "creator-stats":
+            data, coverage = creator_analytics.execute(client, args)
         else:
             data, coverage = read(client, args.command, args)
             if args.command == "account-info":
