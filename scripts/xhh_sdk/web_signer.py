@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import random
 import time
+from decimal import Decimal
 
 R_CHARSET = "AB45STUVWZEFGJ6CH01D237IXYPQRKLMN89"
 RND_KEY = "Z7mFG4tQp9Ws2LxB8H"
@@ -96,6 +97,34 @@ def calc_rnd(nonce: str, timestamp: int) -> str:
 
 def generate_nonce(length: int = 32) -> str:
     return "".join(random.choice(NONCE_CHARS) for _ in range(length))
+
+
+def _js_random_text(value: float) -> str:
+    """Number.toString for a Math.random value, including JS exponent thresholds."""
+    if value == 0:
+        return "0"
+    text = repr(float(value))
+    if value >= 1e-6:
+        fixed = format(Decimal(text), "f")
+        return fixed.rstrip("0").rstrip(".") if "." in fixed else fixed
+    mantissa, exponent = text.split("e")
+    return mantissa.rstrip("0").rstrip(".") + "e-" + str(abs(int(exponent)))
+
+
+def sign_web_nonbrowser(path: str, *, milliseconds: int | None = None,
+                        random_value: float | None = None) -> dict[str, str]:
+    """Fixed official g6 non-browser formula. Platform acceptance is UNVERIFIED.
+
+    g6 first adds the signed 32-bit seconds and millisecond Date number, then
+    concatenates Math.random().toString and two empty non-browser Fw values.
+    """
+    millis = int(time.time() * 1000) if milliseconds is None else milliseconds
+    seconds = int(millis / 1000)
+    seconds = (seconds + 2**31) % 2**32 - 2**31
+    value = random.random() if random_value is None else random_value
+    nonce = hashlib.md5((str(seconds + millis) + _js_random_text(value)).encode()).hexdigest().upper()
+    return {"_time": str(seconds), "nonce": nonce,
+            "hkey": calc_hkey(path, seconds, nonce), "version": "999.0.4"}
 
 
 def sign_web_request(path: str, timestamp: int | None = None, nonce: str | None = None) -> dict[str, str]:

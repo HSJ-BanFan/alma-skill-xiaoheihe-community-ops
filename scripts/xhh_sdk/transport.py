@@ -33,7 +33,7 @@ from .exceptions import (
     XhhTransportError,
 )
 from .signer import Signer
-from .web_signer import sign_web_request
+from .web_signer import sign_web_request, sign_web_nonbrowser
 
 _RATE_LIMIT_MARK = "发帖频率过快"
 _SESSION_FIELDS = frozenset({"pkey", "user_pkey", "x_pkey", "heybox_id",
@@ -41,6 +41,7 @@ _SESSION_FIELDS = frozenset({"pkey", "user_pkey", "x_pkey", "heybox_id",
 _WEB_PROTECTED_QUERY = _SESSION_FIELDS | frozenset({
     "_time", "nonce", "hkey", "_rnd", "version", "os_type", "x_os_type",
     "app", "x_app", "x_client_type", "x_client_version", "channel", "imei", "device_info",
+    "device_id", "web_version",
 })
 
 
@@ -293,15 +294,18 @@ class Transport:
         if req_method == "GET" and payload is not None:
             raise XhhConfigError("Web GET requests cannot carry a payload")
         cookie = self.config.cookie_web
+        web_risk = (self.config.web_context.risk_token if self.config.web_context is not None
+                    else self.config.risk_token)
         for name, value in (extra_cookies or {}).items():
-            if name in _SESSION_FIELDS or (name == "x_xhh_tokenid" and self.config.risk_token is not None):
+            if name in _SESSION_FIELDS or (name == "x_xhh_tokenid" and web_risk is not None):
                 raise XhhConfigError("extra cookies cannot override protected session fields")
             if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", name) or not value:
                 raise XhhConfigError("invalid extra cookie name or value")
             if any(ord(c) < 33 or ord(c) > 126 or c == ";" for c in str(value)):
                 raise XhhConfigError("invalid extra cookie value")
             cookie += f" {name}={value};"
-        quad = sign_web_request(path)
+        web_context = self.config.web_context
+        quad = sign_web_nonbrowser(path) if web_context is not None else sign_web_request(path)
         is_web_post = path.rstrip("/") == "/bbs/app/api/link/post" and req_method == "POST"
         params = {
             "os_type": "web",
@@ -315,11 +319,18 @@ class Transport:
             **(query or {}),
         }
         if is_web_post:
-            params["_rnd"] = quad["_rnd"]
+            from .web_signer import calc_rnd
+            params["_rnd"] = quad.get("_rnd") or calc_rnd(quad["nonce"], int(quad["_time"]))
+        if web_context is not None:
+            params.update(web_context.public.query(self.config.heybox_id))
         origin = self.config.web_origin
+        user_agent = self.config.user_agent_web
+        if web_context is not None:
+            origin = web_context.public.origin
+            user_agent = web_context.public.user_agent
         url = self.config.api_base.rstrip("/") + path + "?" + urllib.parse.urlencode(params)
         headers = {
-            "User-Agent": self.config.user_agent_web,
+            "User-Agent": user_agent,
             "Referer": origin + "/",
             "Origin": origin,
             "Cookie": cookie,

@@ -20,6 +20,7 @@ import uuid
 from .config import XhhConfig
 from .credential_store import store_backend as _store_backend, posix_lock
 from .secure_phone import normalize_phone
+from .web_context import WebSessionContext
 from .exceptions import (
     XhhConfigError,
     XhhIdentityUnboundError,
@@ -31,7 +32,7 @@ _CONFIG_KEYS = {"java", "signer_jar", "signer_bundle", "imei", "device_info",
 _PROTOCOLS = frozenset({"app", "web"})
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10))}
 _MAX_LOGIN_PHONES = 16
-_LOGIN_PROTOCOLS = {"sms": "app", "creator": "web", "qr": "web", "browser": "web"}
+_LOGIN_PROTOCOLS = {"sms": "app", "creator": "web", "qr": "web", "browser": "web", "web-qr": "web"}
 
 
 def _observation_time() -> str:
@@ -66,6 +67,7 @@ class ManagedAccount:
     risk_token: str | None = field(default=None, repr=False)
     verified_identity: VerifiedLoginObservation | None = field(default=None, repr=False)
     login_phones: list[LoginPhoneObservation] = field(default_factory=list, repr=False)
+    session_contexts: dict[str, WebSessionContext] = field(default_factory=dict, repr=False)
 
     def select_session(self, protocol: str | None = None) -> "SessionSelection":
         if protocol is not None:
@@ -378,7 +380,7 @@ class AccountStore:
             if (not isinstance(document, dict)
                     or set(document) != {"schema_version", "accounts"}
                     or type(document["schema_version"]) is not int
-                    or document["schema_version"] not in (1, 2, 3)
+                    or document["schema_version"] not in (1, 2, 3, 4)
                     or not isinstance(document["accounts"], dict)):
                 raise ValueError()
             accounts = {}
@@ -412,18 +414,25 @@ class AccountStore:
                     raise ValueError()
                 _identity(account.identity, optional=not account.sessions)
                 _config(account.config)
+                if "session_contexts" in value:
+                    contexts = value["session_contexts"]
+                    if (document["schema_version"] != 4 or not isinstance(contexts, dict)
+                            or set(contexts) - {"web"} or set(contexts) - set(sessions)):
+                        raise ValueError()
+                    account.session_contexts = {
+                        name: WebSessionContext.from_dict(context) for name, context in contexts.items()}
                 evidence_keys = {"verified_identity", "login_phones"} & set(value)
                 if evidence_keys:
-                    if (document["schema_version"] != 3
+                    if (document["schema_version"] not in (3, 4)
                             or evidence_keys != {"verified_identity", "login_phones"}):
                         raise ValueError()
                     account.verified_identity = _verified_identity(
                         value["verified_identity"], account.identity)
                     account.login_phones = _phone_observations(
                         value["login_phones"], account.identity)
-                if document["schema_version"] == 3 and set(value) - {
+                if document["schema_version"] in (3, 4) and set(value) - {
                         "alias", "identity", "config", "revision", "sessions", "pkey",
-                        "risk_token", "verified_identity", "login_phones"}:
+                        "risk_token", "verified_identity", "login_phones", "session_contexts"}:
                     raise ValueError()
                 accounts[key] = account
             return accounts
@@ -437,6 +446,9 @@ class AccountStore:
             value = {"alias": item.alias, "identity": item.identity,
                      "sessions": item.sessions, "config": item.config,
                      "revision": item.revision, "risk_token": item.risk_token}
+            if item.session_contexts:
+                value["session_contexts"] = {name: context.to_dict()
+                                             for name, context in item.session_contexts.items()}
             if item.verified_identity is not None:
                 observation = item.verified_identity
                 value["verified_identity"] = {
@@ -452,6 +464,8 @@ class AccountStore:
 
         version = 3 if any(item.verified_identity is not None or item.login_phones
                            for item in accounts.values()) else 2
+        if any(item.session_contexts for item in accounts.values()):
+            version = 4
         document = {"schema_version": version, "accounts": {key: {
             "protection": self.backend.protection if self.backend else "windows-dpapi",
             "value": (payload(item) if self.backend else
@@ -566,14 +580,20 @@ class AccountStore:
 
     def save_login(self, alias: str, *, pkey: str, identity: str, expected_revision: str,
                    protocol_mode: str = "app",
-                   observation: VerifiedLoginObservation | None = None) -> dict:
+                   observation: VerifiedLoginObservation | None = None,
+                   web_context: WebSessionContext | None = None) -> dict:
         _cookie(pkey)
         identity = _identity(identity)
         if protocol_mode not in _PROTOCOLS:
             raise XhhConfigError("protocol_mode must be app or web")
+        if web_context is not None and (protocol_mode != "web"
+                or not isinstance(web_context, WebSessionContext)):
+            raise XhhConfigError("Web context requires a Web session")
         if observation is not None:
             if not isinstance(observation, VerifiedLoginObservation):
                 raise XhhConfigError("Invalid verified login evidence")
+            if observation.method == "web-qr" and web_context is None:
+                raise XhhConfigError("Web QR login requires a restorable Web context")
             attestation = _verified_identity({
                 "identity": observation.identity, "protocol": observation.protocol,
                 "method": observation.method, "verified_at": observation.verified_at},
@@ -590,6 +610,10 @@ class AccountStore:
                 raise XhhConfigError("Login identity does not match the bound account")
             account.identity = identity
             account.sessions[protocol_mode] = pkey
+            if protocol_mode == "web":
+                account.session_contexts.pop("web", None)
+                if web_context is not None:
+                    account.session_contexts["web"] = web_context
             if observation is not None:
                 if phone is not None:
                     previous = next(
@@ -607,10 +631,14 @@ class AccountStore:
         def update(account):
             selected = account.select_session(protocol).protocol
             account.sessions.pop(selected, None)
+            account.session_contexts.pop(selected, None)
         return self._change(alias, update)
 
     def logout_all(self, alias: str) -> dict:
-        return self._change(alias, lambda account: account.sessions.clear())
+        def update(account):
+            account.sessions.clear()
+            account.session_contexts.clear()
+        return self._change(alias, update)
 
     def set_risk_token(self, alias: str, token: str) -> dict:
         """Store the device anti-fraud token (sent as the x_xhh_tokenid cookie)."""
@@ -636,8 +664,10 @@ class AccountStore:
             raise _missing_session(account, selected)
         _identity(account.identity)
         try:
+            web_context = account.session_contexts.get("web") if selected == "web" else None
             config = XhhConfig(pkey=pkey, heybox_id=account.identity,
-                               risk_token=account.risk_token,
+                               risk_token=web_context.risk_token if web_context else account.risk_token,
+                               web_context=web_context,
                                **{**account.config, "protocol_mode": selected},
                                extra={"session_revision": account.revision})
             config.validate()

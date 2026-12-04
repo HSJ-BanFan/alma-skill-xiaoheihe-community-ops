@@ -2,3 +2,4 @@
 jsonschema>=4.23,<5
 setuptools>=68
 wheel
+zxing-cpp==2.3.0

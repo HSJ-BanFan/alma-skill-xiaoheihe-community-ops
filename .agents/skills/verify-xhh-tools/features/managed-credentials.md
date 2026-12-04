@@ -11,7 +11,7 @@
 | 可选 Linux 依赖、零必选依赖、安装字节一致 | `pyproject.toml` | `tests/test_packaging.py`、`tests/verify_portable.py` |
 | 原生系统安全存储、installed 与 standalone 共享状态 | `account add/list/status` | `tests/verify_credentials.py`；使用真实系统 API |
 
-按主验证 Skill 在仓外建立隔离 Python 环境，清除 `XHH_*` 与 `PYTHONPATH` 后运行全套 unittest、`verify_portable.py`、`verify_skill_docs.py`。P1-2 修改范围以任务授权为准；旧 SA-03 的八文件限制和禁止修改 SDK 不适用于已授权的凭据实现。历史 SDK 摘要按当前 `verify_portable.py` 仅检查来源形状与许可证，产物完整性按当前源码逐字节检查。
+按主验证 Skill 在仓外建立隔离 Python 环境，清除 `XHH_*` 与 `PYTHONPATH` 后运行全套 unittest、`verify_portable.py`、`verify_skill_docs.py`。修改范围以任务授权为准；打包与便携完整性边界见 [打包与便携性](packaging-and-portability.md)。
 
 原生验收使用独立、可清理的系统用户安全存储会话。Windows 无额外 Python 依赖；macOS 使用解锁的临时默认 Keychain；Linux 明确安装 `.[credentials]` 并在同一 D-Bus 会话解锁 SecretService。CI 的 `native-credentials` job 建立这些环境，然后运行：
 
