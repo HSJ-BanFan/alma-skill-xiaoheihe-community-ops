@@ -761,6 +761,17 @@ def query_key(args):
                                "account", "config", "env", "protocol", "data_dir"}}, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def selector_arguments(args):
+    result = []
+    for name in ("data_dir", "account", "config", "protocol"):
+        value = getattr(args, name, None)
+        if value is not None:
+            result.extend(["--" + name.replace("_", "-"), str(value)])
+    if getattr(args, "env", False):
+        result.append("--env")
+    return result
+
+
 def request_arguments(args):
     holder = argparse.ArgumentParser(add_help=False)
     commands = holder.add_subparsers(dest="command")
@@ -788,6 +799,15 @@ def request_arguments(args):
         else:
             result.append(str(value))
     return result
+
+
+def resume_guidance(scope, args):
+    if scope.get("resume") and "resume_hint" in scope:
+        snapshot = getattr(args, "snapshot", None)
+        command = ["snapshot", "resume", snapshot] if snapshot else [*request_arguments(args), "--resume", scope["resume"]]
+        scope["resume_hint"]["argv"] = ["xhh", *selector_arguments(args), *command]
+        if snapshot:
+            scope["resume_hint"]["warning"] += " Use snapshot resume to retain the saved query, prior body and pending delivery."
 
 
 class Browser:
@@ -1148,6 +1168,7 @@ class Browser:
             binding=binding,
             resume_parameters=resume_parameters,
         )
+        resume_guidance(scope, args)
         self.capture_coverage(scope)
         return data, scope
 
@@ -1716,6 +1737,7 @@ class Browser:
                 if stop.kind == StopKind.BUDGET_PAUSE else None
             ),
         )
+        resume_guidance(scope, args)
         self.capture_coverage(scope)
         if args.body_format != "both":
             data["body"].pop("text" if args.body_format == "blocks" else "blocks")
@@ -2382,6 +2404,7 @@ class Browser:
             binding=binding,
             resume_parameters=resume_parameters,
         )
+        resume_guidance(last_scope, args)
         last_scope["continuation"] = (
             {
                 "command": resume_parameters["phase"],

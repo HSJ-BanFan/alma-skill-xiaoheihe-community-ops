@@ -34,6 +34,30 @@ class PagedFixture:
 
 
 class PagingTests(unittest.TestCase):
+    def test_same_page_resume_guidance_reuses_the_unconsumed_window(self):
+        client = PagedFixture()
+        args = xhh.parser().parse_args(["comments", "123", "--limit", "1"])
+        first, scope = Browser(client).execute(args)
+        self.assertEqual([node["id"] for node in first["items"]], ["9"])
+        self.assertEqual(scope["next"], 2)
+        hint = scope["resume_hint"]
+        self.assertTrue(hint["same_page_remaining"])
+        self.assertFalse(hint["raw_next_is_resume"])
+        self.assertIn("same server page", hint["warning"])
+        self.assertEqual(hint["argv"][-2:], ["--resume", scope["resume"]])
+        resumed = xhh.parser().parse_args(hint["argv"][1:])
+        second, _ = Browser(client).execute(resumed)
+        self.assertEqual(client.calls[-1][1]["page"], "1")
+        self.assertEqual([node["id"] for node in second["items"]], ["10"])
+
+    def test_blocked_projection_removes_executable_resume_guidance(self):
+        projected, _, ok = xhh.project_delivery({"status": "partial", "resume": "old-position",
+                                                "resume_hint": {"argv": ["xhh", "comments", "123", "--resume", "old-position"]},
+                                                "error": {"code": "captcha_required", "retry_allowed": False}})
+        self.assertFalse(ok)
+        self.assertIsNone(projected["resume"])
+        self.assertNotIn("resume_hint", projected)
+
     def test_budget_preserves_data_and_usable_resume(self):
         client = PagedFixture()
         browser = Browser(client)

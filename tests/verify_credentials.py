@@ -22,7 +22,7 @@ DEVICE = "synthetic-中文-$()'\\\"" * 500
 
 
 def install_native_wheel(python, wheel, *, cwd, environment):
-    result = subprocess.run([str(python), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
+    result = subprocess.run([str(python), "-I", "-B", "-X", "utf8", "-m", "pip", "install", "--no-index", "--no-deps",
                              "--ignore-installed", str(wheel)],
                             cwd=cwd, env=environment, capture_output=True, text=True,
                             encoding="utf-8", timeout=120, shell=False)

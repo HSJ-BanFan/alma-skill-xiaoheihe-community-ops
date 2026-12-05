@@ -32,9 +32,17 @@ xhh describe --command creator-stats
 
 单稿 `metrics` 优先读取 `article.statistic_data.<field>.total`，曝光读取 `article.exposure_count`；缺少详情时使用已观察的列表和 my-posts 计数。映射为 `impressions=exposure_count`、`views=click`、`likes=award`、`comments=comment`、`shares=share`、`favourites=favour`、`batteries=battery`、`net_followers=new_follow`。充电量保持服务器单位，不当作人数。排行按本次近期样本的累计浏览量降序，`--days` 不筛选稿件发布日期。
 
+每项 `metric_sources` 记录实际选中的路由、字段路径、`provider_value` 和 `availability=observed/missing/invalid`。显式 `0` 属于已观察值；字段缺失保持未知，权限回退不会伪造曝光。详情 `statistics.views` 也保留 `link.click`，其 `statistics_provenance.views` 标记原路由、值、可用性和口径未核验。热榜与详情的同名 click 不保证可比较；详情为零不能证明其他路由的阅读量为零。本次只澄清来源，不推定平台的占位值或去重规则。
+
 `rates` 使用小数比例：`view_through_rate = views / impressions`，这是浏览/曝光的计算比值，未证实为平台去重点击率；`interaction_rate = (likes + comments + shares + favourites) / views`，不含充电。缺少任何必要分量或分母为零时返回 `null`。`platform_rates` 单独保留平台百分数字段转换的比例，不将两者混同。
 
+`platform_rate_values` 同时保留平台百分数原值，例如 `"0.5 %"`，不以本地 `share/views` 重算它。默认 `metric_notes` 提醒浏览/曝光的比值可能超过 1，并且回退字段可能来自不同路由；不把这个比值命名为已验证的平台 unique CTR。
+
 `period_comparison` 对所选稿件的 `data_trends` 按上海时区最近 N 个完整自然日与前 N 天切片；今天不计入对比。提供已返回每日值的汇总、差值、相对变化、观测日数和稿件净增粉丝趋势。`net_followers` 可为负数；实测满足 `new_follow = follow - lost_follow`。服务器趋势可能截断，部分趋势之和不等于生命周期总数，缺失日期保持未知，不补零，不宣称对比完整或为账号全量粉丝走势。趋势中没有曝光字段，周期曝光与 CTR 保持未知。
+
+两期各有 `completeness`：`dates` 只有在每篇样本稿件的 N 个请求日期都有返回行时才为 `complete`，并提供 `expected_days/expected_post_days`、缺失日期与稿件日期数。每项指标单独报告观测数、`missing_values`（已有行中字段缺失）和包含缺页的 `missing_post_days`。新稿件的未返回日期也不会按零补齐。`change_completeness` 标记该指标两期是否完整；旧 `totals/delta/relative_change` 仍是观测值计算。
+
+默认 `warnings` 直观说明不完整期。例如前期只观测 13/30 天时，保留观测和及其相对变化，同时提示它不是完整周期增长估计；不能把该数值解释成完整 30 天环比。日期齐全但某项字段缺失仍会提示该指标，日期完整也不使缺失的周期曝光变为零。
 
 接口返回成功空列表时 `status=empty`，不能据此断言没有创作者权限。创作者接口普通 API 拒绝时保留可读的 my-posts 或列表指标，`status=partial` 并报告对应来源拒绝；原因明确为 `creator_access_or_api_rejected`，不猜测等级要求。过期会话、验证码、限流或网络错误立即终止，不继续探测。畸形结构和身份不一致报错。
 

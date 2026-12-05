@@ -97,32 +97,41 @@ def _post_id(post):
     return str(value) if str(value).isdigit() and int(value) > 0 else None
 
 
-def normalize_post(post, fallback=None):
+def normalize_post(post, fallback=None, *, source_route=DATA_ROUTE):
     fallback = _object(fallback)
     statistics = _object(post.get("statistic_data"))
     legacy = {"views": "click", "likes": "link_award_num", "comments": "comment_num", "shares": "forward_num"}
-    metrics = {}
+    metrics, metric_sources = {}, {}
+    prefix = {DATA_ROUTE: "result.article", LIST_ROUTE: "result.articles[]", POSTS_ROUTE: "post_links[]"}[source_route]
     for name, key in METRICS.items():
-        value = number(_object(statistics.get(key)).get("total"))
-        if value is None:
-            value = number(post.get(key))
-        if value is None and name in legacy:
-            value = number(fallback.get(legacy[name]))
+        candidates = [(source_route, f"{prefix}.statistic_data.{key}.total", _object(statistics.get(key)).get("total")),
+                      (source_route, f"{prefix}.{key}", post.get(key))]
+        if name in legacy:
+            candidates.append((POSTS_ROUTE, "post_links[]." + legacy[name], fallback.get(legacy[name])))
+        selected = next((candidate for candidate in candidates if number(candidate[2]) is not None), None)
+        value = number(selected[2]) if selected else None
         # Net follower growth is the one signed counter in this contract.
         metrics[name] = value if value is None or value >= 0 or name == "net_followers" else None
+        metric_sources[name] = {"route": selected[0] if selected else source_route,
+                                "field": selected[1] if selected else None,
+                                "provider_value": selected[2] if selected else None,
+                                "availability": "missing" if selected is None else "observed" if metrics[name] is not None else "invalid"}
     interaction = [metrics[name] for name in ("likes", "comments", "shares", "favourites")]
     rates = {"view_through_rate": ratio(metrics["views"], metrics["impressions"]),
              "interaction_rate": ratio(sum(interaction), metrics["views"]) if all(v is not None for v in interaction) else None,
              "like_rate": ratio(metrics["likes"], metrics["views"]),
              "comment_rate": ratio(metrics["comments"], metrics["views"])}
-    platform_rates = {}
+    platform_rates, platform_rate_values = {}, {}
     for name in ("award_rate", "comment_rate", "share_rate", "favour_rate"):
         value = _object(statistics.get(name)).get("total")
+        if type(value) in (str, int, float):
+            platform_rate_values[name] = value
         if isinstance(value, str) and value.endswith("%"):
             parsed = number(value[:-1])
             platform_rates[name] = ratio(parsed, 100)
     return {"post_id": _post_id(post), "created_at": number(post.get("create_at")),
-            "metrics": metrics, "rates": rates, "platform_rates": platform_rates}
+            "metrics": metrics, "metric_sources": metric_sources, "rates": rates,
+            "platform_rates": platform_rates, "platform_rate_values": platform_rate_values}
 
 
 def normalize_trends(rows):
@@ -158,13 +167,26 @@ def compare_periods(items, days, now):
     today = now.astimezone(SHANGHAI).date()
     current_start = today - timedelta(days=days)
     previous_start = current_start - timedelta(days=days)
-    periods = []
-    for start, end in ((current_start, today), (previous_start, current_start)):
+    periods, warnings = [], []
+    expected_post_days = days * len(items)
+    for period_name, start, end in (("current", current_start, today), ("previous", previous_start, current_start)):
         rows = [row for item in items for row in item["daily_trends"] if start.isoformat() <= row["date"] < end.isoformat()]
-        totals = {}
+        observed_days = len({row["date"] for row in rows})
+        dates_complete = "complete" if expected_post_days and len(rows) == expected_post_days else "partial" if rows else "unknown"
+        totals, metric_completeness = {}, {}
         for name in METRICS:
             values = [row[name] for row in rows if row.get(name) is not None]
             totals[name] = sum(values) if values else None
+            metric_completeness[name] = {
+                "status": "complete" if expected_post_days and len(values) == expected_post_days else "partial" if values else "missing",
+                "observed_days": len({row["date"] for row in rows if row.get(name) is not None}),
+                "observed_post_days": len(values), "missing_post_days": expected_post_days - len(values),
+                "missing_values": len(rows) - len(values),
+            }
+            if name != "impressions" and len(values) < len(rows):
+                warnings.append(f"{period_name}: {name} is missing on {len(rows) - len(values)} observed sample post-days; missing values are not zero-filled.")
+        if dates_complete != "complete":
+            warnings.append(f"{period_name}: observed {observed_days}/{days} calendar days and {len(rows)}/{expected_post_days} sample post-days; totals and changes use observed values only, not a complete-period growth estimate. Missing dates are not zero-filled.")
         by_day = {}
         for row in rows:
             entry = by_day.setdefault(row["date"], {"date": row["date"], "net_followers": None, "observed_posts": 0})
@@ -172,15 +194,21 @@ def compare_periods(items, days, now):
                 entry["net_followers"] = (entry["net_followers"] or 0) + row["net_followers"]
                 entry["observed_posts"] += 1
         periods.append({"start": start.isoformat(), "end_exclusive": end.isoformat(), "totals": totals,
-                        "observed_days": len({row["date"] for row in rows}), "observed_post_days": len(rows),
+                        "observed_days": observed_days, "observed_post_days": len(rows),
+                        "completeness": {"dates": dates_complete, "expected_days": days, "sample_posts": len(items),
+                                         "expected_post_days": expected_post_days, "missing_days": days - observed_days,
+                                         "missing_post_days": expected_post_days - len(rows), "metrics": metric_completeness},
                         "sample_net_follower_trend": sorted(by_day.values(), key=lambda row: row["date"])})
-    changes = {}
+    changes, change_completeness = {}, {}
     for name in METRICS:
         current, previous = (period["totals"][name] for period in periods)
         changes[name] = {"delta": current - previous if current is not None and previous is not None else None,
                          "relative_change": ratio(current - previous, previous) if current is not None and previous is not None else None}
+        change_completeness[name] = ("complete" if all(period["completeness"]["metrics"][name]["status"] == "complete" for period in periods)
+                                     else "partial" if current is not None and previous is not None else "unknown")
     return {"timezone": "Asia/Shanghai", "source": "sample_provider_daily_trends",
-            "current": periods[0], "previous": periods[1], "changes": changes}
+            "current": periods[0], "previous": periods[1], "changes": changes,
+            "change_completeness": change_completeness, "warnings": warnings}
 
 
 def execute(client, args, *, now=None):
@@ -252,7 +280,8 @@ def execute(client, args, *, now=None):
             selected = _object(_object(detail.get("result")).get("article"))
             if _post_id(selected) != post_id:
                 raise XhhAPIError("Creator detail ID differs from its request", code="creator_response_invalid")
-        item = normalize_post(selected, fallback.get(post_id, article))
+        selected_route = DATA_ROUTE if detail is not None else LIST_ROUTE if listing is not None else POSTS_ROUTE
+        item = normalize_post(selected, fallback.get(post_id, article), source_route=selected_route)
         item["analytics_status"] = "available" if detail is not None else "unavailable"
         item["daily_trends"] = normalize_trends(_object(detail.get("result")).get("data_trends")) if detail is not None else []
         item["daily_trends"] = [row for row in item["daily_trends"] if trend_start <= row["date"] < today]
@@ -263,6 +292,9 @@ def execute(client, args, *, now=None):
             "account_totals": {"followers": number(user.get("fan_num")), "following": number(user.get("follow_num")),
                                "likes": number(user.get("awarded_num")), "favourites": number(user.get("be_favoured_post_num"))},
             "sample_totals": totals, "ranking": {"by": "lifetime_views", "items": items},
+            "metric_notes": {"views": "Provider click counter; cross-route comparability is unverified. Explicit zero is preserved.",
+                             "rates": "Local ratios of observed counters, not a platform unique CTR; view_through_rate can exceed 1 and fallback inputs may come from different routes.",
+                             "platform_rates": "Provider percentages are preserved in platform_rate_values; they are separate from local ratios."},
             "period_comparison": compare_periods(items, args.days, now)}
     secrets = tuple(str(value) for value in (client.config.pkey, client.config.risk_token, client.config.heybox_id) if value)
     if args.raw:

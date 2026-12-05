@@ -341,6 +341,7 @@ class DiscussionRegressionTests(unittest.TestCase):
         self.assertTrue(first["data"]["target_observed"])
         self.assertEqual(first["data"].get("reply_location"),
                          {"page": 1, "limit": 50, "sort": "hot", "cursor": None})
+        self.assertEqual(first["coverage"]["resume_hint"]["argv"][-3:], ["snapshot", "resume", "discussion"])
         resumed = self.assert_success(self.run_cli("snapshot", "resume", "discussion"))
         self.assertTrue(resumed["data"]["target_observed"])
         self.assertFalse(resumed["data"]["target_observed_this_read"])

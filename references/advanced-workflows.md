@@ -67,6 +67,8 @@ python -I -X utf8 "<skill>/scripts/xhh.py" preview-post <spec.json>
 
 分页读取可设置 `--pages`、`--requests`、`--seconds` 和条目上限 `--limit`。这些是硬上限；同一次读取中的重定向也计入请求数。`coverage.completion` 区分确认结束、还有更多和未知。预算停止时保留已读内容与 `coverage.resume`。相同资源、筛选和账号可用 `--resume` 续读。单资源一次返回的集合被 `--limit` 截断时返回 `partial/item_budget`，报告 `single_response_truncated` 和 `omitted`，且不生成 resume；需要时提高上限后重读。例外是 `user --view relations`，它返回 `partial/relation_collection_partial` 和 `missing_count`，不报告 `omitted`。`complete`、`partial`、`blocked`、`retryable_failure`、`failed` 和 `cursor_stalled` 是不同状态。验证码、限流、会话失效和未知非成功状态会停止且不返回 resume。
 
+`coverage.resume_hint` 给出续读 argv 和范围提示。条目上限可能截断同一服务端页；`--resume <coverage.resume>` 会先重新读取该页并消费剩余窗口。`coverage.next` 只是平台下一位置，不能代替 resume，否则可能跳过本页余量。账号、资源、过滤与 `--limit` 保持一致；有快照时使用 `xhh --account <alias> --data-dir <dir> snapshot resume <name>` 保留原查询、旧正文和待交付状态。有限页与终点仍不证明全部历史。
+
 需要按多个社区、查询或话题批量收集公开条目时使用 `corpus`。v1 支持 `feed`、`search --type link` 和 `hashtags links`。Manifest 固定账号、协议、查询、过滤和配额，一个 run 的所有身份核对、页面请求和 reader fallback 共享全局预算。每次持久化 request attempt 最多派发一次 HTTP 请求；进程在请求后退出时，这次 reservation 仍计入配额。每一页会先持久化，再交付条目、去重实体、查询成员关系和未消费的同页余量。相同帖子出现在多个查询中只保存一份内容，并保留多条 membership。完整 Manifest 字段、query 类型和输出见 [REFERENCE.md](../REFERENCE.md#互动与-corpus)。
 
 `corpus plan`、`corpus status`、`corpus run` 和 `corpus resume` 是完整入口。`plan` 与 `status` 不加载账号。`status` 可在无凭据时读取持久化 checkpoint。`paused_budget` 只有在原 Manifest 仍有配额时可恢复。HTTP 408、5xx、DNS、TLS、timeout 和连接重置等可重试传输错误产生 `paused_retryable`，可直接 resume。验证码、限流、会话失效或不可重试平台错误产生 `blocked_human`，不得自动恢复。用户处理阻塞后执行 `corpus resume <run-id> --acknowledge-block`。固定配额耗尽不能通过 resume 扩大。`quota_reached` 只表示达到声明的配额，不表示平台历史已抓完。若 request 配额已经耗尽但同一页仍有 remainder，可用 `corpus resume <run-id> --max-requests 0` 先消费本地 remainder；只有需要读取新页面时才要求新的网络额度。

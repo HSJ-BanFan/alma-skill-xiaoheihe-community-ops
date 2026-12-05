@@ -17,6 +17,9 @@ from xhh_sdk import accounts, cli
 from xhh_sdk.config import XhhConfig
 from xhh_sdk.exceptions import XhhAuthError, XhhConfigError
 from xhh_sdk.transport import Transport
+from urllib.error import HTTPError, URLError
+from test_tools import Response
+from test_web_context import synthetic_store
 
 
 class LoginReuseTests(unittest.TestCase):
@@ -120,6 +123,71 @@ class LoginReuseTests(unittest.TestCase):
                 self.assertTrue(result["ok"])
                 self.assertFalse((self.data / "accounts.json").exists())
                 self.assertEqual(accounts.AccountStore(self.data).list(), [])
+
+
+class OnlineStatusDiagnosticsTests(unittest.TestCase):
+    def test_actual_transport_errors_keep_safe_classification_without_store_writes(self):
+        with tempfile.TemporaryDirectory() as folder, synthetic_store(Path(folder)) as store:
+            store.add("Synthetic", identity="101")
+            store.save_login("Synthetic", pkey="synthetic-session-only", identity="101",
+                             expected_revision=store.get("Synthetic").revision, protocol_mode="web")
+            before = store.backend.read()
+            for kind, expected in (("captcha", "captcha_required"), ("rate", "rate_limited"),
+                                   ("transport", "transport_error"), ("platform", "platform_error")):
+                calls = []
+
+                def respond(request, timeout=None):
+                    calls.append(request.get_method())
+                    self.assertEqual(request.get_method(), "GET")
+                    self.assertIsNone(request.data)
+                    if kind == "captcha":
+                        return Response({"status": "show_captcha", "msg": "private upstream body"})
+                    if kind == "rate":
+                        raise HTTPError("https://example.invalid/private", 429, "private detail",
+                                        {"Retry-After": "60"}, None)
+                    if kind == "transport":
+                        raise URLError("private network detail synthetic-session-only")
+                    return Response({"status": "failed", "msg": "private upstream body synthetic-session-only"})
+
+                output = io.StringIO()
+                with self.subTest(kind=kind), patch("urllib.request.urlopen", side_effect=respond), \
+                        contextlib.redirect_stdout(output):
+                    code = xhh.main(["--data-dir", folder, "account", "status", "Synthetic", "--online"])
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(code, 1)
+                    self.assertEqual((result["state"], result["session_valid"]), ("check_failed", "unknown"))
+                    self.assertFalse(result["api_identity_verified"])
+                    self.assertEqual(result["error"]["code"], expected)
+                    self.assertIn("fix", result["error"])
+                    self.assertIn("next", result)
+                    self.assertEqual(result["recovery_argv"],
+                                     ["xhh", "--data-dir", str(store.root), "account", "status", "Synthetic", "--online"])
+                    if kind == "rate":
+                        self.assertTrue(result["error"]["cooldown_required"])
+                        self.assertEqual(result["error"]["retry_after_seconds"], 60)
+                        self.assertIn("60", result["next"])
+                    if kind == "captcha":
+                        self.assertFalse(result["error"]["retry_allowed"])
+                        self.assertIn("interactively", result["next"])
+                    for private in ("private upstream", "private network", "private detail", "synthetic-session-only"):
+                        self.assertNotIn(private, output.getvalue())
+                    self.assertEqual(calls, ["GET"])
+                    self.assertEqual(store.backend.read(), before)
+
+    def test_auth_failure_and_identity_mismatch_keep_distinct_session_states(self):
+        with tempfile.TemporaryDirectory() as folder, synthetic_store(Path(folder)) as store:
+            store.add("Synthetic", identity="101")
+            store.save_login("Synthetic", pkey="synthetic-session-only", identity="101",
+                             expected_revision=store.get("Synthetic").revision, protocol_mode="web")
+            before = store.backend.read()
+            for body, state, valid in (({"status": "login"}, "expired", False),
+                                       ({"status": "ok", "result": {"userid": "202"}}, "identity_unverified", "unknown")):
+                output = io.StringIO()
+                with patch("urllib.request.urlopen", return_value=Response(body)), contextlib.redirect_stdout(output):
+                    code = xhh.main(["--data-dir", folder, "account", "status", "Synthetic", "--online"])
+                result = json.loads(output.getvalue())
+                self.assertEqual((code, result["state"], result["session_valid"]), (1, state, valid))
+                self.assertEqual(store.backend.read(), before)
 
 
 if __name__ == "__main__":

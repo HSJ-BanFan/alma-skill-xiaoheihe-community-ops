@@ -259,6 +259,12 @@ def _schema(action):
 
 def output_schema(path):
     data = {"type": "object"}
+    argv_schema = {"type": "array", "items": {"type": "string"}}
+    recovery_schema = {"type": "object", "properties": {
+        "account_discovery_argv": argv_schema, "account_info_argv": argv_schema, "read_argv": argv_schema,
+        "history_scope": {"const": "public_verified_lower_bound"}, "history_complete": {"const": False},
+        "next": {"type": "string"},
+    }}
     if path == ("compose",):
         data = messages.prepared_schema()
         data["properties"].update(preview={"type": "object"}, expected={"type": "object"},
@@ -269,8 +275,52 @@ def output_schema(path):
                 "operation": {"type": "object"}, "native_render": {"type": "object"},
                 "public_visibility": {"const": "not_checked"}},
                 "required": ["status", "operation", "native_render", "public_visibility"]}
+    elif path == ("account-info",):
+        data["properties"] = {
+            "level": {"description": "Flat level or account_detail.level_info.level; missing is null and zero is preserved."},
+            "session_expire_at": {"description": "Only an explicit session_expire_at field; provider expire_at is not evidence of session TTL."},
+            "provider_expire_at": {"type": "object", "properties": {
+                "value": {}, "source": {"const": "/account/restore_login.expire_at"},
+                "unit": {"const": "unverified"}, "semantics": {"const": "unverified"}},
+                "required": ["value", "source", "unit", "semantics"]},
+        }
+    elif path == ("inbox",):
+        data["properties"] = {"items": {"type": "array", "items": {"type": "object", "properties": {
+            "created_at": {"type": ["number", "null"], "description": "Observed provider time, including numeric timestamp strings; never local receipt time."},
+            "created_at_source": {"enum": ["create_at", "comment_a_create_at", "created_at", "timestamp", None]},
+            "created_at_unit": {"const": "unverified"},
+        }}}}
+    elif path == ("post",):
+        data["properties"] = {"statistics_provenance": {"type": "object", "description":
+            "statistics.views preserves link.click and its route/value/availability; cross-route comparability is unverified."}}
+    elif path == ("creator-stats",):
+        period = {"type": "object", "properties": {"completeness": {"type": "object", "properties": {
+            "dates": {"enum": ["complete", "partial", "unknown"]},
+            "expected_days": {"type": "integer"}, "expected_post_days": {"type": "integer"},
+            "missing_days": {"type": "integer"}, "missing_post_days": {"type": "integer"},
+            "metrics": {"type": "object", "description": "Per metric: status, observed post-days, missing dates/post-days and missing values in returned rows."},
+        }}}}
+        data["properties"] = {
+            "metric_notes": {"type": "object", "description": "Local ratios are not platform unique CTR; provider zeros and rate strings are preserved."},
+            "ranking": {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
+                "metric_sources": {"type": "object", "description": "Per counter: selected route/field, provider_value and observed/missing/invalid availability."},
+                "platform_rate_values": {"type": "object", "description": "Unnormalized provider rate values, separate from computed ratios."},
+            }}}}},
+            "period_comparison": {"type": "object", "properties": {
+                "current": period, "previous": period,
+                "change_completeness": {"type": "object", "additionalProperties": {"enum": ["complete", "partial", "unknown"]}},
+                "warnings": {"type": "array", "items": {"type": "string"}},
+            }},
+        }
     return {"type": "object", "properties": {"version": {"type": "integer", "enum": [1, 2]},
-            "ok": {"type": "boolean"}, "kind": {"const": path[0]}, "data": {}, "coverage": {"type": "object"},
+            "ok": {"type": "boolean"}, "kind": {"const": path[0]}, "data": {},
+            "coverage": {"type": "object", "properties": {"resume_hint": {"type": "object", "properties": {
+                "argv": argv_schema, "same_page_remaining": {"type": "boolean"},
+                "raw_next_is_resume": {"const": False}, "warning": {"type": "string"}},
+                "description": "Use the returned resume token and bound parameters; raw next may skip a same-page item window."},
+                "interaction_capture": {"type": "object", "properties": {"pages": {"type": "array", "items": {
+                    "type": "object", "properties": {"recovery": recovery_schema}}}},
+                    "description": "Skipped namespace/root captures include bounded evidence recovery commands; no facts or permissions are fabricated."}}},
             "meta": {"type": "object", "properties": {"account_selected": {"type": "object"}}},
             "error": {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}]}},
             "required": ["version", "ok", "kind", "data", "coverage", "error"], "additionalProperties": False,
@@ -358,6 +408,9 @@ def describe(data_dir=None, *, command=None):
                 "selectors": ["--account <alias from account list>", "--config <private file>", "--env"],
                 "protocols": {"web": "Stored Web session; built-in Python signer. Creator login saves a tool Web session."},
                 "session_valid": "not_checked",
+                "online_status": {"failure_fields": ["error", "next", "recovery_argv"],
+                                  "identity_unverified": "session_valid stays unknown unless the platform rejects authentication",
+                                  "cooldown": "error.retry_after_seconds retains a supplied Retry-After; no automatic retries or logins"},
                 "defaults": "One locally loadable account is auto-selected; zero accounts allow public Web reads. "
                             "Protected reads with zero or multiple valid accounts require an explicit selector.",
                 "next": "Use account list when selection is ambiguous; select a returned alias with a stored Web session. "
