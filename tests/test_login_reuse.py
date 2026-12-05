@@ -161,7 +161,7 @@ class OnlineStatusDiagnosticsTests(unittest.TestCase):
                     self.assertIn("fix", result["error"])
                     self.assertIn("next", result)
                     self.assertEqual(result["recovery_argv"],
-                                     ["xhh", "--data-dir", folder, "account", "status", "Synthetic", "--online"])
+                                     ["xhh", "--data-dir", str(store.root), "account", "status", "Synthetic", "--online"])
                     if kind == "rate":
                         self.assertTrue(result["error"]["cooldown_required"])
                         self.assertEqual(result["error"]["retry_after_seconds"], 60)
