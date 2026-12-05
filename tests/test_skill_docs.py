@@ -18,7 +18,42 @@ class SkillDocsTest(unittest.TestCase):
         self.assertEqual(report["broken_links"], [])
         self.assertEqual(report["missing_frontmatter"], [])
         self.assertEqual(report["unlinked_references"], [])
+        self.assertEqual(report["forbidden_matches"], [])
+        self.assertEqual(report["missing_code_paths"], [])
         self.assertGreater(report["documents"], 5)
+
+    def test_forbidden_literals_and_missing_code_paths_fail_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "scripts").mkdir()
+            (root / "SKILL.md").write_text(
+                "---\nname: fixture\ndescription: fixture skill\n---\n"
+                "Leak C:/Users/alice, /home/bob/work, alma-meme, XHH_RUN_SCOPE, localhost:8899, "
+                "and nonexistent `scripts/does_not_exist.py`.\n",
+                encoding="utf-8")
+            report = verify_skill_docs.check(root)
+            self.assertFalse(report["ok"])
+            rules = {item["rule"] for item in report["forbidden_matches"]}
+            self.assertTrue({"local_windows_path", "local_posix_home", "stale_repo_name",
+                             "removed_env_var", "removed_java_signer_port"}.issubset(rules),
+                            report["forbidden_matches"])
+            self.assertIn({"file": "SKILL.md", "target": "scripts/does_not_exist.py"},
+                          report["missing_code_paths"])
+
+    def test_historical_task_prohibition_is_not_a_live_repository_rule(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "SKILL.md").write_text(
+                "---\nname: fixture\ndescription: fixture skill\n---\n"
+                "根 AGENTS.md 因常设禁令仍缺失。\n", encoding="utf-8")
+            report = verify_skill_docs.check(root)
+            self.assertFalse(report["ok"])
+            self.assertIn("stale_task_prohibition",
+                          {item["rule"] for item in report["forbidden_matches"]})
+            (root / "SKILL.md").write_text(
+                "---\nname: fixture\ndescription: fixture skill\n---\n"
+                "历史任务曾包含常设禁令；当前范围以本次授权为准。\n", encoding="utf-8")
+            self.assertTrue(verify_skill_docs.check(root)["ok"])
 
     def test_deleting_a_referenced_file_breaks_the_check(self):
         with tempfile.TemporaryDirectory() as temporary:
