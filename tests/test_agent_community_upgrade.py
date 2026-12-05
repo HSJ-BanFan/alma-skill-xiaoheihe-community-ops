@@ -340,18 +340,22 @@ class ReaderAndBudgetTests(unittest.TestCase):
             return PublicClient(config)
 
         output = io.StringIO()
-        with tempfile.TemporaryDirectory() as empty_data_dir, \
-                patch(
-                "browser.read_http",
-                return_value=b"<article><p>public body</p></article>"), \
-                contextlib.redirect_stdout(output):
-            code = xhh.main(
-                ["--data-dir", empty_data_dir, "post", "123", "--reader", "auto", "--requests", "1"],
-                client_factory=factory,
-            )
+        with tempfile.TemporaryDirectory() as temporary:
+            empty_data_dir = Path(temporary) / "never-created"
+            with patch("browser.read_http",
+                       return_value=b"<article><p>public body</p></article>"), \
+                    patch("account_defaults.AccountStore",
+                          side_effect=AssertionError("anonymous read accessed account backend")), \
+                    contextlib.redirect_stdout(output):
+                code = xhh.main(
+                    ["--data-dir", str(empty_data_dir), "post", "123",
+                     "--reader", "auto", "--requests", "1"],
+                    client_factory=factory,
+                )
+            self.assertFalse(empty_data_dir.exists())
         value = json.loads(output.getvalue())
 
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 0, value)
         self.assertEqual(value["data"]["body"]["text"], "public body")
         self.assertEqual(value["data"]["source"]["reader"], "html")
         self.assertEqual(len(created), 1)
