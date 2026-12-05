@@ -75,14 +75,8 @@ def copy_skill(target: Path) -> None:
 
 def main():
     provenance = verify_provenance(ROOT)
-    for document in sorted(ROOT.glob("*.md")):
-        text = document.read_text(encoding="utf-8")
-        for forbidden in ("C:/Users/", "D:/02_Dev/", "alma-meme", "XHH_RUN_SCOPE", "8899"):
-            assert forbidden not in text, (document.name, forbidden)
-    for document in sorted((ROOT / "references").glob("*.md")):
-        text = document.read_text(encoding="utf-8")
-        for forbidden in ("C:/Users/", "D:/02_Dev/", "alma-meme", "XHH_RUN_SCOPE", "8899"):
-            assert forbidden not in text, (document.name, forbidden)
+    root_docs = verify_skill_docs.check(ROOT)
+    assert root_docs["ok"], root_docs
     with tempfile.TemporaryDirectory(prefix="xhh-portable-") as temporary:
         folder = Path(temporary)
         skill = folder / "separate skill"
@@ -153,11 +147,14 @@ def main():
                               timeout=FIXTURE_TEST_TIMEOUT_SECONDS)
         assert test.returncode == 0, test.stdout + test.stderr
 
-        (skill / "references/formatting.md").unlink()
+        linked_md = [target for target in verify_skill_docs.local_link_targets(
+            (skill / "SKILL.md").read_text(encoding="utf-8")) if target.endswith(".md")]
+        assert linked_md, "packaged SKILL must route to real Markdown references"
+        victim = linked_md[0]
+        (skill / victim).unlink()
         negative = verify_skill_docs.check(skill)
         assert not negative["ok"]
-        assert any(item["target"] == "references/formatting.md"
-                   for item in negative["broken_links"])
+        assert any(item["target"] == victim for item in negative["broken_links"])
         print(json.dumps({"ok": True, "sdk_provenance": provenance,
                           "current_artifact_integrity": integrity,
                           "installed_entrypoint_equivalence": smoke,

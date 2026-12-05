@@ -36,4 +36,4 @@
 
 当前便携校验区分 `sdk_provenance` 与 `current_artifact_integrity`：历史来源不冻结 SDK Python，wheel/安装字节与闭合检查证明当前产物完整性。详细覆盖见 [打包与便携性](packaging-and-portability.md)。`.agents/` 未被复制，`docs/agents` 通过行内代码引用本 Skill，仓库全量文档检查覆盖本 Skill 的链接。
 
-根 `AGENTS.md` 因常设禁令仍缺失。文档门禁通过不表示仓库工作流完全补齐，也不证明线上呈现或原生跨系统运行。
+文档门禁通过不证明线上呈现或原生跨系统运行。

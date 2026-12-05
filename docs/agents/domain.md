@@ -28,8 +28,6 @@
 
 `tests/verify_portable.py` 的 `COPY_FOLDERS = ("scripts", "tests", "references", "docs")` 不包含 `.agents/`。因此本目录引用验证 Skill 时使用行内代码路径，保持便携副本的 Markdown 链接可解析。
 
-## 保留的缺口
+## 授权边界
 
-根 `AGENTS.md` 因常设禁令仍缺失。本切片也禁止创建、编辑或覆盖 `CLAUDE.md` 与 `bot.json`。代理入口缺口须由另行授权的任务处理，不能宣称仓库工作流已完全补齐或 clean。
-
-本地文档与离线验证证据不解锁 P1-2、P1-3 或 Phase 2、Phase 3，也不继承其他任务的授权。
+本地文档与离线验证证据不授予线上操作或后续阶段权限。范围与暂停条件以当前任务授权为准，不能从历史任务继承。

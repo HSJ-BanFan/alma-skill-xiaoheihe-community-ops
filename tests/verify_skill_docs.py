@@ -9,6 +9,16 @@ from urllib.parse import unquote, urlsplit
 FENCE = re.compile(r"```.*?```", re.S)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)")
+CODE_PATH = re.compile(r"`((?:scripts|tests)/[A-Za-z0-9_./-]+\.py)(?::[^`]*)?`")
+FORBIDDEN_PATTERNS = (
+    ("local_windows_path", re.compile(r"[A-Za-z]:[/\\](?:Users|02_Dev|Workbenches)[/\\]")),
+    ("local_posix_home", re.compile(r"(?:^|[\s(`\"'])/(?:Users|home)/[A-Za-z0-9._-]+/")),
+    ("stale_repo_name", re.compile(r"alma-meme")),
+    ("removed_env_var", re.compile(r"\bXHH_RUN_SCOPE\b")),
+    ("removed_java_signer_port", re.compile(r"(?:localhost|127\.0\.0\.1):8899|\b8899\b")),
+    ("stale_task_prohibition", re.compile(
+        r"(?:^|[。]\s*)根\s+`?AGENTS\.md`?\s*因常设禁令仍缺失", re.M)),
+)
 
 
 def markdown_files(root: Path) -> list[Path]:
@@ -32,6 +42,14 @@ def local_link_targets(text: str) -> list[str]:
     return targets
 
 
+def code_path_targets(text: str) -> list[str]:
+    targets = []
+    for match in CODE_PATH.findall(FENCE.sub("", text)):
+        if "*" not in match:
+            targets.append(match)
+    return targets
+
+
 def frontmatter(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     if not text.startswith("---"):
@@ -50,11 +68,24 @@ def frontmatter(path: Path) -> dict:
 def check(root: Path) -> dict:
     root = root.resolve()
     broken = []
+    forbidden_matches = []
+    missing_code_paths = []
+    has_repo_code = (root / "scripts").is_dir() or (root / "tests").is_dir()
     for document in markdown_files(root):
-        for target in local_link_targets(document.read_text(encoding="utf-8")):
+        rel = document.relative_to(root).as_posix()
+        text = document.read_text(encoding="utf-8")
+        for target in local_link_targets(text):
             resolved = (document.parent / target).resolve()
             if not resolved.exists():
-                broken.append({"file": document.relative_to(root).as_posix(), "target": target})
+                broken.append({"file": rel, "target": target})
+        for name, pattern in FORBIDDEN_PATTERNS:
+            match = pattern.search(text)
+            if match:
+                forbidden_matches.append({"file": rel, "rule": name, "match": match.group(0).strip()})
+        if has_repo_code:
+            for target in code_path_targets(text):
+                if not (root / target).is_file():
+                    missing_code_paths.append({"file": rel, "target": target})
     skill = root / "SKILL.md"
     metadata = frontmatter(skill) if skill.is_file() else {}
     missing_frontmatter = [name for name in ("name", "description") if not metadata.get(name)]
@@ -68,7 +99,10 @@ def check(root: Path) -> dict:
     return {"documents": len(markdown_files(root)), "broken_links": broken,
             "missing_frontmatter": missing_frontmatter,
             "unlinked_references": unlinked_references,
-            "ok": not broken and not missing_frontmatter and not unlinked_references}
+            "forbidden_matches": forbidden_matches,
+            "missing_code_paths": missing_code_paths,
+            "ok": (not broken and not missing_frontmatter and not unlinked_references
+                   and not forbidden_matches and not missing_code_paths)}
 
 
 def main(argv=None) -> int:

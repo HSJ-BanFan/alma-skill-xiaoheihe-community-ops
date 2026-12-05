@@ -340,12 +340,13 @@ class ReaderAndBudgetTests(unittest.TestCase):
             return PublicClient(config)
 
         output = io.StringIO()
-        with patch(
+        with tempfile.TemporaryDirectory() as empty_data_dir, \
+                patch(
                 "browser.read_http",
                 return_value=b"<article><p>public body</p></article>"), \
                 contextlib.redirect_stdout(output):
             code = xhh.main(
-                ["post", "123", "--reader", "auto", "--requests", "1"],
+                ["--data-dir", empty_data_dir, "post", "123", "--reader", "auto", "--requests", "1"],
                 client_factory=factory,
             )
         value = json.loads(output.getvalue())

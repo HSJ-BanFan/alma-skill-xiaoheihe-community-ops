@@ -16,7 +16,7 @@
 
 Phase 1 对应 [Issue #17](https://github.com/HSJ-BanFan/alma-skill-xiaoheihe-community-ops/issues/17)，联动 Web 发布问题 [Issue #12](https://github.com/HSJ-BanFan/alma-skill-xiaoheihe-community-ops/issues/12)。Phase 2 对应 [Issue #18](https://github.com/HSJ-BanFan/alma-skill-xiaoheihe-community-ops/issues/18)，Phase 3 对应 [Issue #19](https://github.com/HSJ-BanFan/alma-skill-xiaoheihe-community-ops/issues/19)。具体推进顺序以路线图和单独授权为准。
 
-SA-03 只新增指定的八个工作流文档。它与 PR #21、SA-01 及其打包分支隔离，不读取或复用其评审中代码，不承接其 CI 修复。`tests/verify_portable.py` 的历史摘要约束保持原样，P1-2、P1-3 与 Phase 2、Phase 3 保持门禁。
+任务之间的允许路径、重叠范围、前置依赖与暂停条件以当前规格为准；历史切片约束不自动延续。
 
 ## 本地待审交接
 
@@ -26,12 +26,10 @@ SA-03 只新增指定的八个工作流文档。它与 PR #21、SA-01 及其打�
 4. 核对相对基线的文件清单、`git diff --check` 与 `git status --porcelain=v1`。
 5. 回传完整 commit SHA、分支、Worktree、基线、文件列表与仓外报告路径。
 
-检查通过形成本地 build-ready 待审结果。独立复审、远端推送、PR 创建、Ready、Merge、tag、Release 与部署分别需要当前任务范围内的授权。SA-03 只允许本地提交，不执行这些远端动作。
+检查通过形成本地 build-ready 待审结果。提交、远端推送、PR、合入、发版与部署按当前任务授权执行；测试通过本身不授予这些权限。
 
 ## 失败与未覆盖项
 
 任何测试失败都保存原始日志并回报阻塞。保持现有测试、依赖与业务代码原样，不冻结计数或摘要，也不删校验绕过门禁。
 
 交接报告必须明确离线证据的边界。真实登录、发帖与评论、公开可见性和创作者计划审核为 `not_tested`；打包与 Windows 检查按当前实际门禁记录结果。App 研究已退出本仓运行面。
-
-根 `AGENTS.md` 因常设禁令仍缺失，仓库代理入口尚未闭环。SA-03 的八个文档完成后仍保留该缺口。
