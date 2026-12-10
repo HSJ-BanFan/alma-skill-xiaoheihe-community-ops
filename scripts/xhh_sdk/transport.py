@@ -25,7 +25,7 @@ from .exceptions import (
     XhhRateLimitError,
     XhhTransportError,
 )
-from .web_signer import sign_web_request, sign_web_nonbrowser
+from .web_signer import V16_RND_ROUTES, calc_rnd_v16, sign_web_nonbrowser, sign_web_request
 
 _RATE_LIMIT_MARK = "发帖频率过快"
 _SESSION_FIELDS = frozenset({"pkey", "user_pkey", "x_pkey", "heybox_id",
@@ -207,7 +207,9 @@ class Transport:
             cookie += f" {name}={value};"
         web_context = self.config.web_context
         quad = sign_web_nonbrowser(path) if web_context is not None else sign_web_request(path)
-        is_web_post = path.rstrip("/") == "/bbs/app/api/link/post" and req_method == "POST"
+        clean_route = "/" + "/".join(p for p in path.split("/") if p)
+        is_web_post = clean_route == "/bbs/app/api/link/post" and req_method == "POST"
+        is_v16_post = clean_route in V16_RND_ROUTES and req_method == "POST"
         params = {
             "os_type": "web",
             "app": "heybox",
@@ -219,9 +221,8 @@ class Transport:
             **{key: value for key, value in quad.items() if key != "_rnd"},
             **(query or {}),
         }
-        if is_web_post:
-            from .web_signer import calc_rnd
-            params["_rnd"] = quad.get("_rnd") or calc_rnd(quad["nonce"], int(quad["_time"]))
+        if is_v16_post:
+            params["_rnd"] = quad.get("_rnd") or calc_rnd_v16(int(quad["_time"]), quad["nonce"], path)
         if web_context is not None:
             params.update(web_context.public.query(self.config.heybox_id))
         origin = self.config.web_origin

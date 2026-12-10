@@ -21,6 +21,7 @@ from xhh_sdk.config import XhhConfig
 from xhh_sdk.exceptions import XhhAPIError, XhhConfigError
 from xhh_sdk.payload import Post
 from xhh_sdk.transport import Transport
+from xhh_sdk.web_signer import calc_rnd_v16, sign_web_request
 
 POST_ROUTE = "/bbs/app/api/link/post"
 QUAD = {"_time": "1700000000", "nonce": "synthetic-nonce", "hkey": "synthetic-hkey",
@@ -256,6 +257,43 @@ class WebPostContractTests(unittest.TestCase):
                 self.response = response
                 with self.assertRaises(XhhAPIError):
                     client.publish(post, upload_local=False)
+
+    def test_rnd_v16_signer_matches_creator_spa_vector_and_route_selection(self):
+        iv = bytes(range(12))
+        nonce = "0123456789ABCDEF0123456789ABCDEF"
+        expected = ("16:AAECAwQFBgcICQoLfkeZnJZGfM4uTamv9hPslIwrekJzKpip3WoO7J-NyPi6TamAEDR6bw4jWpVVay"
+                    "UzjOqyFv336KZW5MZw4vt5suz7fpELOxcmTBkuBTsZC0Bx7Kn-TjVGiLVjdw")
+        self.assertEqual(calc_rnd_v16(1765363200, nonce, "/bbs/app/api/link/post", iv=iv), expected)
+        self.assertEqual(calc_rnd_v16(1765363200, nonce, "/bbs/app/api/link/post/", iv=iv), expected)
+        with self.assertRaises(ValueError):
+            calc_rnd_v16(1765363200, "lowercase-not-hex", "/bbs/app/api/link/post", iv=iv)
+
+        post_quad = sign_web_request("/bbs/app/api/link/post", timestamp=1765363200)
+        self.assertRegex(post_quad["nonce"], r"^[0-9A-F]{32}$")
+        self.assertTrue(post_quad["_rnd"].startswith("16:"))
+
+        video_quad = sign_web_request("/bbs/app/api/video-link/post", timestamp=1765363200)
+        self.assertRegex(video_quad["nonce"], r"^[0-9A-F]{32}$")
+        self.assertTrue(video_quad["_rnd"].startswith("16:"))
+
+        other_quad = sign_web_request("/bbs/app/link/tree", timestamp=1765363200)
+        self.assertTrue(other_quad["_rnd"].startswith("15:"))
+
+    def test_v16_rnd_sent_on_video_post_and_web_context_post(self):
+        from test_web_auth import context as make_web_context
+
+        with patch("xhh_sdk.transport.sign_web_request", side_effect=sign_web_request):
+            Transport(self.config).web_signed_request("/bbs/app/api/video-link/post", method="POST")
+        video_query = parse_qs(urlsplit(self.requests[-1].full_url).query)
+        self.assertRegex(video_query["nonce"][0], r"^[0-9A-F]{32}$")
+        self.assertTrue(video_query["_rnd"][0].startswith("16:"))
+
+        ctx_config = XhhConfig(pkey="synthetic-session", heybox_id="101",
+                               protocol_mode="web", web_context=make_web_context())
+        Transport(ctx_config).web_signed_request(POST_ROUTE, method="POST")
+        ctx_query = parse_qs(urlsplit(self.requests[-1].full_url).query)
+        self.assertRegex(ctx_query["nonce"][0], r"^[0-9A-F]{32}$")
+        self.assertTrue(ctx_query["_rnd"][0].startswith("16:"))
 
 
 if __name__ == "__main__":
