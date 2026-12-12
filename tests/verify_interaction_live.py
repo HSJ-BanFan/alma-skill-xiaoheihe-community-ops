@@ -123,7 +123,7 @@ def main():
         assert summary["checks"]["inbox_read"]["identity_verified_this_read"]
 
         path = data_dir / "operations.sqlite3"
-        with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as database:
+        with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as database:
             assert database.execute("PRAGMA user_version").fetchone()[0] == 2
             tables = ("interaction_comments", "interaction_write_context", "interaction_inbox", "interaction_sync_state")
             for table in tables:
