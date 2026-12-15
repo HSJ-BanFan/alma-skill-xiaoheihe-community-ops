@@ -43,6 +43,18 @@ def _is_sqlite_connect_call(node: ast.AST) -> bool:
     return False
 
 
+def _unclosed_sqlite_with_violations(directory: Path) -> list[str]:
+    violations = []
+    for py_file in sorted(directory.rglob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.With):
+                for item in node.items:
+                    if _is_sqlite_connect_call(item.context_expr):
+                        violations.append(f"{py_file.relative_to(ROOT).as_posix()}:{node.lineno}")
+    return violations
+
+
 class AgentContractTests(unittest.TestCase):
     def test_offline_commands_make_zero_state_writes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -196,14 +208,12 @@ class AgentContractTests(unittest.TestCase):
     def test_scripts_do_not_use_unclosed_sqlite_with_context(self):
         # Python's `with sqlite3.connect(...)` commits/rolls back but does NOT close the connection,
         # leaking file handles on Windows (WinError 32). Require closing() or explicit close().
-        violations = []
-        for py_file in sorted(SCRIPTS.rglob("*.py")):
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.With):
-                    for item in node.items:
-                        if _is_sqlite_connect_call(item.context_expr):
-                            violations.append(f"{py_file.relative_to(ROOT).as_posix()}:{node.lineno}")
+        violations = _unclosed_sqlite_with_violations(SCRIPTS)
+        self.assertEqual(violations, [], f"Unclosed `with sqlite3.connect(...)` leaks handles on Windows: {violations}")
+
+    def test_tests_do_not_use_unclosed_sqlite_with_context(self):
+        # Apply the same Windows handle-closure contract to tests/ and verification helpers.
+        violations = _unclosed_sqlite_with_violations(ROOT / "tests")
         self.assertEqual(violations, [], f"Unclosed `with sqlite3.connect(...)` leaks handles on Windows: {violations}")
 
     def test_tests_do_not_create_tempdirs_inside_repo_root(self):
