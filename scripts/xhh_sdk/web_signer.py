@@ -25,7 +25,11 @@ R_CHARSET = "AB45STUVWZEFGJ6CH01D237IXYPQRKLMN89"
 RND_KEY = "Z7mFG4tQp9Ws2LxB8H"
 RND16_KEY = base64.b64decode("HFFSTsqmvG3uGxPNXDQW+1VARfqgG4nT6LS1PX7F8NQ=")
 RND16_AAD = b"heybox-rnd:v16"
-V16_RND_ROUTES = frozenset({"/bbs/app/api/link/post", "/bbs/app/api/video-link/post"})
+V16_RND_ROUTES = frozenset({
+    "/bbs/app/api/link/post",
+    "/bbs/app/api/video-link/post",
+    "/bbs/app/comment/create",
+})
 NONCE_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 _AES_SBOX = (

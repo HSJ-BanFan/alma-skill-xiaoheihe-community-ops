@@ -29,14 +29,27 @@ class PublicPlatform(PlatformFixture):
         super().__init__()
         self.link_owner = "202"
         self.owned_comment_id = None
+        self.tree_error = None
+        self.draft_links = []
 
     def __call__(self, request, timeout=None):
+        path = urlsplit(request.full_url).path
+        query = parse_qs(urlsplit(request.full_url).query)
+        if self.status == "ok" and path == "/bbs/app/link/tree" and self.tree_error is not None:
+            self.calls.append((path, request.get_method(), {}, query))
+            return Response({"status": "failed", "msg": self.tree_error})
+        if self.status == "ok" and path == "/bbs/app/link/drafts":
+            self.calls.append((path, request.get_method(), {}, query))
+            offset = int(query.get("offset", ["0"])[0])
+            limit = int(query.get("limit", ["20"])[0])
+            links = [dict(item) for item in self.draft_links[offset:offset + limit]]
+            return Response({"status": "ok", "result": {"links": links}})
         response = super().__call__(request, timeout)
-        if urlsplit(request.full_url).path != "/bbs/app/link/tree" or self.status != "ok":
+        if path != "/bbs/app/link/tree" or self.status != "ok":
             return response
         value = json.loads(response.read())
         result = value["result"]
-        if parse_qs(urlsplit(request.full_url).query).get("link_id") == ["999"]:
+        if query.get("link_id") == ["999"]:
             result["link"] = None
         result["comments"].append({"comment": [{"commentid": "604", "userid": "404"},
                                                 {"commentid": "605", "userid": "505"}]})
@@ -100,6 +113,9 @@ class PublicInteractionTests(unittest.TestCase):
 
     def creates(self):
         return [call for call in self.writes() if call[0] == "/bbs/app/comment/create"]
+
+    def deletes(self):
+        return [call for call in self.platform.calls if call[0] == "/bbs/app/link/change/status"]
 
     def test_foreign_reply_preserves_exact_target_and_selected_pagination(self):
         code, value = self.send("reply", "foreign-deep-reply", reply_id="603",
@@ -253,6 +269,71 @@ class PublicInteractionTests(unittest.TestCase):
         self.assertEqual(deleted, {"comment_id": "602", "link_id": "501", "deleted": True})
         self.assertEqual(len(self.writes()), 1)
         self.assertEqual(self.writes()[0][:3], ("/bbs/app/comment/delete", "POST", {"comment_id": ["602"]}))
+
+    def test_own_draft_delete_uses_verified_draft_box_after_tree_rejects(self):
+        self.platform.tree_error = "该内容已被删除"
+        self.platform.draft_links = [{"linkid": "801", "userid": "101", "draft": 1}]
+        code, value = self.cli("delete-post", "801", "--operation-id", "own-draft-delete", "--confirm")
+        self.assertEqual(code, 0, value)
+        self.assertEqual(value["data"]["status"], "returned")
+        self.assertEqual(value["data"]["receipt"], {"link_id": "801", "deleted": True})
+        deletes = self.deletes()
+        self.assertEqual(len(deletes), 1)
+        self.assertEqual(deletes[0][1], "GET")
+        self.assertEqual((deletes[0][3]["status"], deletes[0][3]["link_id"]),
+                         (["0"], ["801"]))
+        self.assertEqual(len([call for call in self.platform.calls if call[0] == "/bbs/app/link/tree"]), 1)
+        self.assertEqual(len([call for call in self.platform.calls if call[0] == "/bbs/app/link/drafts"]), 1)
+        code, replay = self.cli("delete-post", "801", "--operation-id", "own-draft-delete", "--confirm")
+        self.assertEqual(code, 0, replay)
+        self.assertTrue(replay["data"]["replayed"])
+        self.assertEqual(len(self.deletes()), 1)
+
+    def test_draft_ownership_scan_pages_draft_box(self):
+        self.platform.tree_error = "该内容已被删除"
+        self.platform.draft_links = [
+            {"linkid": str(100000 + index), "userid": "101", "draft": 1} for index in range(50)
+        ] + [{"linkid": "801", "userid": "101", "draft": 1}]
+        code, value = self.cli("delete-post", "801", "--operation-id", "paged-draft-delete", "--confirm")
+        self.assertEqual(code, 0, value)
+        offsets = [call[3]["offset"] for call in self.platform.calls if call[0] == "/bbs/app/link/drafts"]
+        self.assertEqual(offsets, [["0"], ["50"]])
+        self.assertEqual(len(self.deletes()), 1)
+
+    def test_draft_delete_rejects_unverified_entries_without_leaking_upstream_text(self):
+        upstream = "UNKNOWN_UPSTREAM_MARKER_63f1"
+        cases = ([], [{"linkid": "801", "userid": "202", "draft": 1}],
+                 [{"linkid": "801", "userid": "101", "draft": 0}],
+                 [{"linkid": "802", "userid": "101", "draft": 1}])
+        for index, draft_links in enumerate(cases):
+            with self.subTest(index=index):
+                self.platform.calls.clear()
+                self.platform.tree_error = upstream
+                self.platform.draft_links = draft_links
+                operation_id = f"draft-reject-{index}"
+                code, value = self.cli("delete-post", "801", "--operation-id", operation_id, "--confirm")
+                self.assertEqual(code, 1, value)
+                self.assertEqual(value["error"]["code"], "configuration_error")
+                self.assertEqual(self.deletes(), [])
+                self.assertIsNone(Journal(self.data).read("101", operation_id))
+                serialized = json.dumps(value, ensure_ascii=False)
+                self.assertNotIn(upstream, serialized)
+
+    def test_published_delete_requires_observed_owner_and_draft_box_cannot_override(self):
+        self.platform.link_owner = "101"
+        self.platform.tree_error = None
+        code, value = self.cli("delete-post", "501", "--operation-id", "own-post-delete", "--confirm")
+        self.assertEqual(code, 0, value)
+        self.assertEqual(len(self.deletes()), 1)
+        delete_query = self.deletes()[0][3]
+        self.assertEqual((delete_query["status"], delete_query["link_id"]), (["0"], ["501"]))
+        self.platform.calls.clear()
+        self.platform.link_owner = "202"
+        self.platform.draft_links = [{"linkid": "501", "userid": "101", "draft": 1}]
+        code, value = self.cli("delete-post", "501", "--operation-id", "foreign-post-delete", "--confirm")
+        self.assertEqual(code, 1, value)
+        self.assertEqual(self.deletes(), [])
+        self.assertFalse(any(call[0] == "/bbs/app/link/drafts" for call in self.platform.calls))
 
     def test_sdk_canary_keeps_its_own_post_scope_before_commenting(self):
         with patch("urllib.request.urlopen", self.platform), \

@@ -24,6 +24,7 @@ from xhh_sdk.transport import Transport
 from xhh_sdk.web_signer import calc_rnd_v16, sign_web_request
 
 POST_ROUTE = "/bbs/app/api/link/post"
+COMMENT_ROUTE = "/bbs/app/comment/create"
 QUAD = {"_time": "1700000000", "nonce": "synthetic-nonce", "hkey": "synthetic-hkey",
         "_rnd": "15:synthetic-existing-rnd", "version": "999.0.4"}
 WEB_QUERY = {"os_type": "web", "app": "heybox", "x_client_type": "weboutapp",
@@ -208,8 +209,7 @@ class WebPostContractTests(unittest.TestCase):
                               (POST_ROUTE + "/", None),
                               ("/bbs/app/api/qcloud/cos/upload/info/v2", {"files": "[]"}),
                               ("/bbs/app/api/qcloud/cos/upload/token/v2", {"key": "synthetic"}),
-                              ("/bbs/app/api/qcloud/cos/upload/callback/v2", {"key": "synthetic"}),
-                              ("/bbs/app/comment/create", {"text": BODY, "imgs": ""})]:
+                              ("/bbs/app/api/qcloud/cos/upload/callback/v2", {"key": "synthetic"})]:
             with self.subTest(path=path, payload=payload):
                 method = "GET" if payload is None else "POST"
                 upload = "/qcloud/cos/upload/" in path
@@ -224,6 +224,62 @@ class WebPostContractTests(unittest.TestCase):
                     transport.signed_request(path, payload=payload)
                 self.assertIsNone(getattr(caught.exception, "diagnostic", None))
                 self.response = {"status": "ok", "result": {"link_id": "801"}}
+
+    def test_comment_create_uses_website_v16_wire_and_normalizes_form_payload(self):
+        quad = {**QUAD, "nonce": "0123456789ABCDEF0123456789ABCDEF", "_rnd": "16:synthetic-rnd16"}
+        self.sign.return_value = quad
+        expected_query = {
+            "app": "heybox", "os_type": "web", "x_app": "heybox_website",
+            "x_client_type": "web", "client_type": "web", "web_version": "2.5",
+            "x_os_type": "Windows", "heybox_id": "101", "h_src": "",
+            "_time": quad["_time"], "nonce": quad["nonce"], "hkey": quad["hkey"],
+            "version": quad["version"], "_rnd": quad["_rnd"],
+        }
+        cases = [
+            ("comment", {"link_id": "501", "text": BODY, "imgs": "", "is_cy": "0"},
+             {"link_id": "501", "text": BODY, "is_cy": "0", "root_id": "-1", "reply_id": "-1"}),
+            ("reply", {"link_id": "501", "text": BODY, "imgs": "", "is_cy": "0",
+                       "root_id": "601", "reply_id": "602"},
+             {"link_id": "501", "text": BODY, "is_cy": "0", "root_id": "601", "reply_id": "602"}),
+            ("image", {"link_id": "501", "text": BODY, "is_cy": "0",
+                       "imgs": "https://imgheybox.max-c.com/comment.png"},
+             {"link_id": "501", "text": BODY, "is_cy": "0", "root_id": "-1", "reply_id": "-1",
+              "imgs": "https://imgheybox.max-c.com/comment.png"}),
+            ("native", {"link_id": "501", "text": BODY, "imgs": "", "is_cy": "1"},
+             {"link_id": "501", "text": BODY, "is_cy": "1", "root_id": "-1", "reply_id": "-1"}),
+        ]
+        for label, payload, expected_body in cases:
+            with self.subTest(label=label):
+                Transport(self.config).signed_request(COMMENT_ROUTE, query={"h_src": ""}, payload=payload)
+                request = self.requests[-1]
+                self.assertEqual(parse_qs(urlsplit(request.full_url).query, keep_blank_values=True),
+                                 {key: [value] for key, value in expected_query.items()})
+                self.assertEqual(parse_qs(request.data.decode("utf-8"), keep_blank_values=True),
+                                 {key: [value] for key, value in expected_body.items()})
+                self.assertEqual(request.get_header("Content-type"),
+                                 "application/x-www-form-urlencoded;charset=UTF-8")
+                self.assertEqual(request.get_header("Cookie"), self.config.cookie_web)
+        self.response = {"status": "failed", "msg": "缺失参数"}
+        with self.assertRaises(XhhAPIError) as caught:
+            Transport(self.config).signed_request(COMMENT_ROUTE, payload={"text": BODY})
+        self.assertIsNone(getattr(caught.exception, "diagnostic", None))
+
+    def test_comment_create_with_web_context_keeps_device_fields_and_website_client(self):
+        from test_web_auth import context as make_web_context
+
+        ctx_config = XhhConfig(pkey="synthetic-session", heybox_id="101",
+                               protocol_mode="web", web_context=make_web_context())
+        quad = {**QUAD, "nonce": "0123456789ABCDEF0123456789ABCDEF", "_rnd": "16:synthetic-rnd16"}
+        self.sign.return_value = quad
+        Transport(ctx_config).signed_request(COMMENT_ROUTE, query={"h_src": ""},
+                                             payload={"link_id": "501", "text": BODY, "is_cy": "0"})
+        query = parse_qs(urlsplit(self.requests[-1].full_url).query)
+        self.assertEqual(query["x_app"], ["heybox_website"])
+        self.assertEqual(query["x_client_type"], ["web"])
+        self.assertEqual(query["client_type"], ["web"])
+        self.assertEqual(query["web_version"], ["synthetic-1"])
+        self.assertEqual(query["device_id"], [ctx_config.web_context.public.device_id])
+        self.assertEqual(query["x_os_type"], ["Windows"])
 
 
 
@@ -275,6 +331,10 @@ class WebPostContractTests(unittest.TestCase):
         video_quad = sign_web_request("/bbs/app/api/video-link/post", timestamp=1765363200)
         self.assertRegex(video_quad["nonce"], r"^[0-9A-F]{32}$")
         self.assertTrue(video_quad["_rnd"].startswith("16:"))
+
+        comment_quad = sign_web_request("/bbs/app/comment/create", timestamp=1765363200)
+        self.assertRegex(comment_quad["nonce"], r"^[0-9A-F]{32}$")
+        self.assertTrue(comment_quad["_rnd"].startswith("16:"))
 
         other_quad = sign_web_request("/bbs/app/link/tree", timestamp=1765363200)
         self.assertTrue(other_quad["_rnd"].startswith("15:"))

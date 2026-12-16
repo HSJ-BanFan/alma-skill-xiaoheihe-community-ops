@@ -165,8 +165,17 @@ class InteractionMixin:
     def _link(self, link_id: str) -> dict:
         return self.post_state(link_id)
 
-    def _assert_own_post(self, link_id: str) -> dict:
-        link = self._link(link_id)
+    def _assert_own_post(self, link_id: str, *, allow_draft: bool = False) -> dict:
+        try:
+            link = self._link(link_id)
+        except XhhAPIError:
+            if allow_draft and self._owns_draft(link_id):
+                return {"linkid": str(link_id), "draft": True}
+            if allow_draft:
+                raise XhhConfigError(
+                    f"refusing to write on link {link_id}: ownership not verified"
+                ) from None
+            raise
         owner = str(link.get("userid") or "")
         if not owner:
             user = link.get("user")
@@ -176,6 +185,40 @@ class InteractionMixin:
                 f"refusing to write on link {link_id}: owner is {owner or 'unknown'}, "
                 "this operation requires the configured account's own post")
         return link
+
+    def _owns_draft(self, link_id: str) -> bool:
+        target = str(link_id)
+        me = str(self.config.heybox_id)
+        offset = 0
+        for _ in range(10):
+            try:
+                data = self.transport.signed_request(
+                    "/bbs/app/link/drafts",
+                    query={"offset": str(offset), "limit": "50"})
+            except XhhAPIError:
+                return False
+            result = data.get("result") if isinstance(data, dict) else None
+            links = result.get("links") if isinstance(result, dict) else None
+            if not isinstance(links, list):
+                return False
+            for item in links:
+                if not isinstance(item, dict):
+                    continue
+                item_id = item.get("linkid") or item.get("link_id") or item.get("id")
+                if str(item_id or "") != target:
+                    continue
+                owner = item.get("userid")
+                if owner in (None, ""):
+                    user = item.get("user")
+                    owner = user.get("userid") if isinstance(user, dict) else None
+                draft_flag = item.get("draft")
+                if draft_flag not in (None, 1, "1", True):
+                    return False
+                return str(owner or "") == me
+            if len(links) < 50:
+                return False
+            offset += 50
+        return False
 
     def _owns_comment(self, link_id: str, comment_id: str) -> bool:
         """Prove the comment belongs to this account on this post."""

@@ -1,5 +1,6 @@
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import sqlite3
@@ -59,10 +60,14 @@ class MessagePlatform(PlatformFixture):
                 raise TimeoutError("fixture after dispatch")
             identifier = str(self.next_comment)
             self.next_comment += 1
-            self.nodes[identifier] = {"commentid": identifier, "userid": "101", "text": payload["text"][0],
-                                      "replyid": payload.get("reply_id", [None])[0],
-                                      "root_id": payload.get("root_id", [identifier])[0],
-                                      "imgs": payload.get("imgs", [""])[0] or []}
+            root_id = payload.get("root_id", ["-1"])[0]
+            reply_id = payload.get("reply_id", ["-1"])[0]
+            self.nodes[identifier] = {
+                "commentid": identifier, "userid": "101", "text": payload["text"][0],
+                "replyid": None if reply_id in ("", "-1") else reply_id,
+                "root_id": identifier if root_id in ("", "-1") else root_id,
+                "imgs": payload.get("imgs", [""])[0] or [],
+            }
             return Response({"status": "ok", "commentid": identifier})
         if path == "/bbs/app/link/tree":
             self.calls.append((path, request.get_method(), payload, query))
@@ -93,6 +98,61 @@ class MessagePlatform(PlatformFixture):
                     node["replyid"] = "601"
             return Response({"status": "ok", "result": {"comments": nodes, "has_more": False}})
         return super().__call__(request, timeout)
+
+
+class UploadKeyPlatform(MessagePlatform):
+    STEM = "6fc5668dd54e907d584b4bfc6b016eb7"
+    RAW_KEY = f"/web/bbs/2026/12/16/{STEM}.png"
+    RAW_URL = "https://imgheybox.max-c.com" + RAW_KEY
+
+    def __call__(self, request, timeout=None):
+        path = urlsplit(request.full_url).path
+        if path.endswith(("/upload/info/v2", "/upload/token/v2", "/upload/callback/v2")):
+            query = parse_qs(urlsplit(request.full_url).query)
+            payload = parse_qs(request.data.decode()) if request.data else {}
+            self.calls.append((path, request.get_method(), payload, query))
+            if path.endswith("/upload/info/v2"):
+                result = {"keys": [self.RAW_KEY], "bucket": "fixture-12345", "region": "ap-shanghai"}
+            elif path.endswith("/upload/token/v2"):
+                result = {"credentials": {"tmpSecretId": "fixture-id", "tmpSecretKey": "fixture-key",
+                                          "sessionToken": "fixture-token"}}
+            else:
+                result = {}
+            return Response({"status": "ok", "result": result})
+        return super().__call__(request, timeout)
+
+
+class NormalizedImagePlatform(UploadKeyPlatform):
+    INLINE_URL = f"https://imgheybox.max-c.com/web/bbs/2026/12/16/{UploadKeyPlatform.STEM}/thumb.png"
+    TAIL_URL = (f"https://imgheybox1.max-c.com/web/bbs/2026/12/16/{UploadKeyPlatform.STEM}/thumb.png"
+                "?imageMogr2/auto-orient/ignore-error/1/format/jpg/thumbnail/850x1450%3E")
+    COMMENT_URL = (f"https://imgheybox1.max-c.com/web/bbs/2026/12/16/{UploadKeyPlatform.STEM}/thumb.png"
+                   "?imageMogr2/auto-orient/ignore-error/1/format/jpg")
+
+    def __call__(self, request, timeout=None):
+        path = urlsplit(request.full_url).path
+        next_post, next_comment = self.next_post, self.next_comment
+        response = super().__call__(request, timeout)
+        if path == "/bbs/app/api/link/post":
+            post = self.posts.get(str(next_post))
+            if post:
+                blocks = json.loads(post["text"])
+                for block in blocks:
+                    if block.get("type") == "html":
+                        block["text"] = block["text"].replace(self.RAW_URL, self.INLINE_URL)
+                    elif block.get("type") == "img" and block.get("url") == self.RAW_URL:
+                        block["url"] = self.TAIL_URL
+                post["text"] = json.dumps(blocks, ensure_ascii=False)
+        elif path == "/bbs/app/comment/create":
+            node = self.nodes.get(str(next_comment))
+            if node and node.get("imgs") == self.RAW_URL:
+                node["imgs"] = self.COMMENT_URL
+        return response
+
+
+def legacy_raw_hash(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 class AgentMessageTests(unittest.TestCase):
@@ -129,6 +189,25 @@ class AgentMessageTests(unittest.TestCase):
         self.config.write_text(json.dumps({"pkey": "fixture-secret-only", "heybox_id": "101",
                                            "protocol_mode": "app"}), encoding="utf-8")
         self.config.chmod(0o600)
+
+    def use_legacy_receipt(self, operation_id, *, images, runs):
+        connection = sqlite3.connect(self.data / "operations.sqlite3")
+        try:
+            row = connection.execute("SELECT receipt FROM operations WHERE uid=? AND operation_id=?",
+                                     ("101", operation_id)).fetchone()
+            self.assertIsNotNone(row)
+            receipt = json.loads(row[0])
+            expected = {key: value for key, value in receipt["expected"].items()
+                        if key not in ("hash_scheme", "image_urls_sha256", "content_sha256")}
+            expected.update({"image_urls_sha256": legacy_raw_hash(images),
+                             "content_sha256": legacy_raw_hash(runs)})
+            receipt["expected"] = expected
+            connection.execute("UPDATE operations SET receipt=? WHERE uid=? AND operation_id=?",
+                               (json.dumps(receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                                "101", operation_id))
+            connection.commit()
+        finally:
+            connection.close()
 
     def signed_send(self, prepared, records, operation="fixture-message"):
         def signed(transport, route, *, query=None, payload=None, extra_cookies=None):
@@ -228,6 +307,199 @@ class AgentMessageTests(unittest.TestCase):
         self.assertEqual(checked["status"], "matched", checked)
         self.platform.wrong_reply = True
         self.assertEqual(self.cli("verify", "fixture-message")[1]["data"]["status"], "mismatch")
+
+    def test_native_comment_send_returns_and_verify_matches(self):
+        prepared = self.prepare("comment", content=[
+            {"type": "text", "text": "fixture comment "},
+            {"type": "native_emoji", "id": "cube:32"},
+        ])
+        code, value = self.send(prepared, "native-comment")
+        self.assertEqual(code, 0, value)
+        self.assertEqual(value["data"]["status"], "returned")
+        sent = next(call[2] for call in self.platform.calls if call[0] == "/bbs/app/comment/create")
+        self.assertEqual((sent["root_id"], sent["reply_id"], sent["is_cy"]),
+                         (["-1"], ["-1"], ["0"]))
+        self.assertNotIn("imgs", sent)
+        checked = self.cli("verify", "native-comment")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertEqual(checked["observed_emoji_ids"], ["cube:32"])
+
+    @unittest.skipIf(Image is None, "Pillow is optional")
+    def test_image_comment_send_returns_and_verify_matches_attachment(self):
+        image_file = self.folder / "comment.png"
+        with Image.new("RGB", (20, 10), "blue") as image:
+            image.save(image_file)
+        sticker = register_sticker(image_file, self.data)
+        prepared = self.prepare("comment", content=[
+            {"type": "text", "text": "fixture image comment"},
+            {"type": "image_sticker", "id": sticker["id"]},
+        ])
+        code, value = self.send(prepared, "image-comment")
+        self.assertEqual(code, 0, value)
+        sent = next(call[2] for call in self.platform.calls if call[0] == "/bbs/app/comment/create")
+        self.assertEqual(sent["imgs"], ["https://imgheybox.max-c.com/fixture.png"])
+        checked = self.cli("verify", "image-comment")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertTrue(checked["checks"]["images"])
+        self.assertTrue(checked["checks"]["content_order"])
+
+    @unittest.skipIf(Image is None, "Pillow is optional")
+    def test_article_and_image_comment_verify_after_platform_thumbnail_normalization(self):
+        self.platform = NormalizedImagePlatform()
+        self.platform.posts["501"] = {"id": "501", "userid": "101",
+                                      "text": "fixture root", "is_full_text": 1}
+        image_file = self.folder / "sticker.png"
+        with Image.new("RGB", (20, 10), "blue") as image:
+            image.save(image_file)
+        sticker = register_sticker(image_file, self.data)
+        prepared = self.prepare("post", post_format="article", topic_ids=["111"], content=[
+            {"type": "text", "text": "before "},
+            {"type": "native_emoji", "id": "cube:32"},
+            {"type": "image_sticker", "id": sticker["id"], "alt": "fixture image"},
+            {"type": "text", "text": " after"},
+        ])
+        code, value = self.send(prepared, "normalized-post", "--public")
+        self.assertEqual(code, 0, value)
+        stored = self.platform.posts["801"]
+        self.assertIn(NormalizedImagePlatform.INLINE_URL, stored["text"])
+        self.assertIn(NormalizedImagePlatform.TAIL_URL, stored["text"])
+        checked = self.cli("verify", "normalized-post")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertTrue(checked["checks"]["images"])
+        self.assertTrue(checked["checks"]["content_order"])
+        comment = self.prepare("comment", content=[
+            {"type": "text", "text": "fixture comment image"},
+            {"type": "image_sticker", "id": sticker["id"]},
+        ])
+        code, value = self.send(comment, "normalized-comment")
+        self.assertEqual(code, 0, value)
+        checked = self.cli("verify", "normalized-comment")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertTrue(checked["checks"]["images"])
+        self.assertTrue(checked["checks"]["content_order"])
+
+    @unittest.skipIf(Image is None, "Pillow is optional")
+    def test_raw_upload_key_receipts_match_new_and_baseline_verify(self):
+        self.platform = UploadKeyPlatform()
+        self.platform.posts["501"] = {"id": "501", "userid": "101",
+                                      "text": "fixture root", "is_full_text": 1}
+        image_file = self.folder / "raw-key-sticker.png"
+        with Image.new("RGB", (20, 10), "blue") as image:
+            image.save(image_file)
+        sticker = register_sticker(image_file, self.data)
+        prepared = self.prepare("post", post_format="article", topic_ids=["111"], content=[
+            {"type": "text", "text": "before "},
+            {"type": "native_emoji", "id": "cube:32"},
+            {"type": "image_sticker", "id": sticker["id"], "alt": "fixture image"},
+            {"type": "text", "text": " after"},
+        ])
+        code, value = self.send(prepared, "raw-key-post", "--public")
+        self.assertEqual(code, 0, value)
+        stored = self.platform.posts["801"]["text"]
+        self.assertIn(UploadKeyPlatform.RAW_URL, stored)
+        self.assertNotIn(NormalizedImagePlatform.INLINE_URL, stored)
+        receipt = Journal(self.data).read("101", "raw-key-post")["receipt"]
+        self.assertEqual(receipt["expected"]["hash_scheme"], "canonical-image-v2")
+        checked = self.cli("verify", "raw-key-post")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertTrue(checked["checks"]["images"])
+        self.assertTrue(checked["checks"]["content_order"])
+
+        self.use_legacy_receipt("raw-key-post", images=[UploadKeyPlatform.RAW_URL], runs=[
+            {"type": "text", "text": "before"},
+            {"type": "native_emoji", "id": "cube:32"},
+            {"type": "image", "url": UploadKeyPlatform.RAW_URL},
+            {"type": "text", "text": "after"},
+        ])
+        checked = self.cli("verify", "raw-key-post")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertTrue(checked["checks"]["images"])
+        self.assertTrue(checked["checks"]["content_order"])
+
+        comment = self.prepare("comment", content=[
+            {"type": "text", "text": "fixture comment image"},
+            {"type": "image_sticker", "id": sticker["id"]},
+        ])
+        code, value = self.send(comment, "raw-key-comment")
+        self.assertEqual(code, 0, value)
+        self.assertEqual(self.platform.nodes["701"]["imgs"], UploadKeyPlatform.RAW_URL)
+        checked = self.cli("verify", "raw-key-comment")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertTrue(checked["checks"]["images"])
+        self.assertTrue(checked["checks"]["content_order"])
+        self.use_legacy_receipt("raw-key-comment", images=[UploadKeyPlatform.RAW_URL], runs=[
+            {"type": "text", "text": "fixture comment image"},
+            {"type": "image", "url": UploadKeyPlatform.RAW_URL},
+        ])
+        checked = self.cli("verify", "raw-key-comment")[1]["data"]
+        self.assertEqual(checked["status"], "matched", checked)
+        self.assertTrue(checked["checks"]["images"])
+        self.assertTrue(checked["checks"]["content_order"])
+
+        other_url = UploadKeyPlatform.RAW_URL.replace(UploadKeyPlatform.STEM, "a" * 32)
+        blocks = json.loads(self.platform.posts["801"]["text"])
+        for block in blocks:
+            if block.get("type") == "img":
+                block["url"] = other_url
+            elif block.get("type") == "html":
+                block["text"] = block["text"].replace(UploadKeyPlatform.RAW_URL, other_url)
+        self.platform.posts["801"]["text"] = json.dumps(blocks, ensure_ascii=False)
+        checked = self.cli("verify", "raw-key-post")[1]["data"]
+        self.assertEqual(checked["status"], "mismatch", checked)
+        self.assertFalse(checked["checks"]["images"])
+        self.assertFalse(checked["checks"]["content_order"])
+
+    def test_hash_scheme_versions_are_strict_and_unknown_schemes_rejected(self):
+        from documents import HASH_SCHEME_CANONICAL_V2, HASH_SCHEME_RAW_V1, canonical_image_url
+        from interaction_history import message_manifest
+        from messages import _content_hash, _expected_hash_checks, _hash
+        from xhh_sdk.exceptions import XhhConfigError
+
+        raw_url = UploadKeyPlatform.RAW_URL
+        blocks = [{"type": "text", "text": "before"},
+                  {"type": "image", "url": raw_url},
+                  {"type": "text", "text": "after"}]
+        images = [raw_url]
+        raw_runs = [{"type": "text", "text": "before"},
+                    {"type": "image", "url": raw_url},
+                    {"type": "text", "text": "after"}]
+        canonical_expected = {
+            "hash_scheme": HASH_SCHEME_CANONICAL_V2,
+            "image_urls_sha256": _hash([canonical_image_url(raw_url)]),
+            "content_sha256": _content_hash(blocks),
+        }
+        raw_expected = {
+            "hash_scheme": HASH_SCHEME_RAW_V1,
+            "image_urls_sha256": legacy_raw_hash([raw_url]),
+            "content_sha256": legacy_raw_hash(raw_runs),
+        }
+        self.assertEqual(_expected_hash_checks(canonical_expected, blocks, images),
+                         {"images": True, "content_order": True})
+        self.assertEqual(_expected_hash_checks(raw_expected, blocks, images),
+                         {"images": True, "content_order": True})
+        for expected in (raw_expected, canonical_expected):
+            without_scheme = {key: value for key, value in expected.items() if key != "hash_scheme"}
+            self.assertEqual(_expected_hash_checks(without_scheme, blocks, images),
+                             {"images": True, "content_order": True})
+        self.assertFalse(all(_expected_hash_checks({
+            **canonical_expected,
+            "image_urls_sha256": raw_expected["image_urls_sha256"],
+            "content_sha256": raw_expected["content_sha256"],
+        }, blocks, images).values()))
+        self.assertFalse(all(_expected_hash_checks({
+            **raw_expected,
+            "image_urls_sha256": canonical_expected["image_urls_sha256"],
+            "content_sha256": canonical_expected["content_sha256"],
+        }, blocks, images).values()))
+        with self.assertRaises(MessageError) as raised:
+            _expected_hash_checks({**canonical_expected, "hash_scheme": "unknown-image-v3"}, blocks, images)
+        self.assertEqual(raised.exception.code, "unsupported_hash_scheme")
+        manifest = {"text_sha256": "0" * 64, "emoji_ids": []}
+        self.assertEqual(message_manifest(manifest), manifest)
+        self.assertEqual(message_manifest({**manifest, "hash_scheme": HASH_SCHEME_CANONICAL_V2}),
+                         {**manifest, "hash_scheme": HASH_SCHEME_CANONICAL_V2})
+        with self.assertRaises(XhhConfigError):
+            message_manifest({**manifest, "hash_scheme": "unknown-image-v3"})
 
     def test_legacy_journal_migration_preserves_receipts(self):
         self.data.mkdir()

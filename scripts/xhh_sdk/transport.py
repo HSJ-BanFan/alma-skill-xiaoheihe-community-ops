@@ -57,6 +57,18 @@ def _hmac_sha1(key: bytes, message: bytes) -> bytes:
     return hmac.new(key, message, hashlib.sha1).digest()
 
 
+def _comment_create_wire_payload(payload: dict) -> dict:
+    """Normalize the transmitted comment form without changing caller fingerprints."""
+    wire = dict(payload)
+    for key in ("root_id", "reply_id"):
+        value = wire.get(key)
+        wire[key] = "-1" if value in (None, "") else str(value)
+    wire["is_cy"] = 1 if wire.get("is_cy") in (1, "1", True) else 0
+    if not wire.get("imgs"):
+        wire.pop("imgs", None)
+    return wire
+
+
 def cos_authorization(secret_id: str, secret_key: str, method: str, path: str,
                       *, host: str, start: int, end: int) -> str:
     """Tencent COS V5 signature.
@@ -209,6 +221,7 @@ class Transport:
         quad = sign_web_nonbrowser(path) if web_context is not None else sign_web_request(path)
         clean_route = "/" + "/".join(p for p in path.split("/") if p)
         is_web_post = clean_route == "/bbs/app/api/link/post" and req_method == "POST"
+        is_web_comment = clean_route == "/bbs/app/comment/create" and req_method == "POST"
         is_v16_post = clean_route in V16_RND_ROUTES and req_method == "POST"
         params = {
             "os_type": "web",
@@ -225,6 +238,18 @@ class Transport:
             params["_rnd"] = quad.get("_rnd") or calc_rnd_v16(int(quad["_time"]), quad["nonce"], path)
         if web_context is not None:
             params.update(web_context.public.query(self.config.heybox_id))
+        if is_web_comment:
+            if web_context is None:
+                params.update({"x_os_type": "Windows", "web_version": "2.5"})
+            params.update({
+                "app": "heybox",
+                "os_type": "web",
+                "x_app": "heybox_website",
+                "x_client_type": "web",
+                "client_type": "web",
+                "heybox_id": self.config.heybox_id,
+            })
+            params.pop("x_client_version", None)
         origin = self.config.web_origin
         user_agent = self.config.user_agent_web
         if web_context is not None:
@@ -239,10 +264,13 @@ class Transport:
             "Accept": "application/json, text/plain, */*",
         }
         quote_via = urllib.parse.quote if is_web_post else urllib.parse.quote_plus
-        data = urllib.parse.urlencode(payload, quote_via=quote_via).encode("utf-8") if payload is not None else None
+        wire_payload = (_comment_create_wire_payload(payload)
+                        if is_web_comment and isinstance(payload, dict) else payload)
+        data = urllib.parse.urlencode(wire_payload, quote_via=quote_via).encode("utf-8") if payload is not None else None
         if req_method == "POST":
             headers["Content-Type"] = ("application/x-www-form-urlencoded;charset=UTF-8"
-                                       if is_web_post else "application/x-www-form-urlencoded")
+                                       if is_web_post or is_web_comment
+                                       else "application/x-www-form-urlencoded")
         body = self._open(urllib.request.Request(url, data=data, headers=headers, method=req_method))
         parsed = self._decode(body)
         if is_web_post and parsed.get("status") == "failed" and type(parsed.get("msg")) is str:
