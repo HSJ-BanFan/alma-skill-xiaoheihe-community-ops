@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -32,6 +33,80 @@ class DocumentTests(unittest.TestCase):
             {"type": "img", "url": url}, {"type": "img", "url": url}]}, {})
         self.assertEqual([block["url"] for block in post["body"]["blocks"] if block["type"] == "image"], [url, url])
         self.assertEqual(post["content_type"], "article")
+
+    def test_article_metadata_tail_deduplicates_same_cdn_image_across_host_and_transform_query(self):
+        inline = "https://imgheybox.max-c.com/web/bbs/2026/12/16/6fc5668dd54e907d584b4bfc6b016eb7/thumb.png"
+        tail = ("https://imgheybox1.max-c.com/web/bbs/2026/12/16/6fc5668dd54e907d584b4bfc6b016eb7/thumb.png"
+                "?imageMogr2/auto-orient/ignore-error/1/format/jpg/thumbnail/850x1450%3E")
+        markup = ('<p>before <span class="hb-emoji hb-emoji-cube hb-emoji-cube_32" '
+                  'data-emoji="cube_笑cry"></span></p><p><img alt="验收临时测试图片" '
+                  f'data-height="240" data-original="{inline}" data-type="image" data-width="480"/></p>'
+                  '<p>after</p>')
+        raw = json.dumps([
+            {"type": "html", "text": markup},
+            {"type": "img", "url": tail, "width": "480", "height": "240"},
+        ], ensure_ascii=False)
+        post = document({"id": 123, "link_tag": 11, "text": raw}, {})
+        blocks = post["body"]["blocks"]
+        self.assertEqual([block["type"] for block in blocks],
+                         ["text", "native_emoji", "text", "image", "text"])
+        images = [block for block in blocks if block["type"] == "image"]
+        self.assertEqual(len(images), 1)
+        self.assertEqual(images[0]["url"], inline)
+        self.assertEqual(len(post["media"]), 1)
+        self.assertEqual(post["body"]["gaps"], [])
+        self.assertTrue(post["body"]["text"].startswith("before [cube_笑cry]"))
+        self.assertTrue(post["body"]["text"].endswith("after"))
+
+    def test_article_metadata_dedupe_preserves_repeated_distinct_and_non_cdn_variants(self):
+        inline = "https://imgheybox.max-c.com/web/bbs/2026/12/16/fixture/thumb.png"
+        alias = ("https://imgheybox1.max-c.com/web/bbs/2026/12/16/fixture/thumb.png"
+                 "?imageMogr2/auto-orient/ignore-error/1/format/jpg/thumbnail/850x1450%3E")
+        other = "https://imgheybox.max-c.com/web/bbs/2026/12/16/other/thumb.png"
+        repeated = document({"id": 123, "link_tag": 11, "text": [
+            {"type": "html", "text": f'<p><img src="{inline}"><img src="{inline}"></p>'},
+            {"type": "img", "url": alias}, {"type": "img", "url": alias}]}, {})
+        self.assertEqual([block["url"] for block in repeated["body"]["blocks"] if block["type"] == "image"],
+                         [inline, inline])
+        distinct = document({"id": 123, "link_tag": 11, "text": [
+            {"type": "html", "text": f'<p><img src="{inline}"></p>'},
+            {"type": "img", "url": other}]}, {})
+        self.assertEqual([block["url"] for block in distinct["body"]["blocks"] if block["type"] == "image"],
+                         [inline, other])
+        extra_repeat = document({"id": 123, "link_tag": 11, "text": [
+            {"type": "html", "text": f'<p><img src="{inline}"></p>'},
+            {"type": "img", "url": alias}, {"type": "img", "url": alias}]}, {})
+        self.assertEqual(len([block for block in extra_repeat["body"]["blocks"] if block["type"] == "image"]), 2)
+        non_cdn = document({"id": 123, "link_tag": 11, "text": [
+            {"type": "html", "text": '<p><img src="https://cdn.example.invalid/a.png?w=1"></p>'},
+            {"type": "img", "url": "https://cdn.example.invalid/a.png?w=2"}]}, {})
+        self.assertEqual(len([block for block in non_cdn["body"]["blocks"] if block["type"] == "image"]), 2)
+
+    def test_upload_key_and_readback_thumbnail_variants_hash_as_the_same_image(self):
+        from documents import canonical_image_url
+        from messages import _content_hash, _hash
+
+        stem = "6fc5668dd54e907d584b4bfc6b016eb7"
+        raw = f"https://imgheybox.max-c.com/web/bbs/2026/12/16/{stem}.png"
+        inline = f"https://imgheybox.max-c.com/web/bbs/2026/12/16/{stem}/thumb.png"
+        tail = (f"https://imgheybox1.max-c.com/web/bbs/2026/12/16/{stem}/thumb.png"
+                "?imageMogr2/auto-orient/ignore-error/1/format/jpg/thumbnail/850x1450%3E")
+        expected = document({"id": 123, "link_tag": 11, "text": [
+            {"type": "html", "text": f'<p><img data-original="{raw}"></p>'},
+            {"type": "img", "url": raw}]}, {})
+        observed = document({"id": 123, "link_tag": 11, "text": [
+            {"type": "html", "text": f'<p><img data-original="{inline}"></p>'},
+            {"type": "img", "url": tail}]}, {})
+        self.assertEqual(len([block for block in observed["body"]["blocks"] if block["type"] == "image"]), 1)
+        self.assertEqual(_content_hash(expected["body"]["blocks"]),
+                         _content_hash(observed["body"]["blocks"]))
+        expected_image = next(block["url"] for block in expected["body"]["blocks"] if block["type"] == "image")
+        observed_image = next(block["url"] for block in observed["body"]["blocks"] if block["type"] == "image")
+        self.assertEqual(canonical_image_url(raw), inline)
+        self.assertEqual(canonical_image_url(tail), inline)
+        self.assertEqual(canonical_image_url(expected_image), canonical_image_url(observed_image))
+        self.assertEqual(_hash([canonical_image_url(expected_image)]),
+                         _hash([canonical_image_url(observed_image)]))
 
     def test_plain_text_block_does_not_interpret_html_markup_as_images(self):
         text = '<img src="https://example.com/a.png"> literal'

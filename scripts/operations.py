@@ -275,7 +275,7 @@ def prepare_write(client, kind: str, args, *, before_post=None):
             raise XhhConfigError("comment ownership not verified")
         return payload, lambda: client.delete_comment(args.link_id, args.comment_id, confirm=True)
     if kind == "delete-post":
-        client._assert_own_post(args.link_id)
+        client._assert_own_post(args.link_id, allow_draft=True)
         return payload, lambda: client.delete(args.link_id)
     if kind == "upload":
         data = args.image_file.read_bytes()

@@ -38,7 +38,7 @@ games 保留 search/recommended/similar；App-only info 和群聊命令已移除
 
 `compose <typed-spec.json> --dry-run --out <prepared.json> --preview-file <preview.html>` 支持 text、native_emoji 与图片贴纸，见 [原生表情](references/EMOJIS.md)。本地预览不证明发布后的客户端呈现。
 
-`publish` / `send` / `comment` / `reply` 等写入必须明确授权、确认与唯一 operation-id。省略 public 仍会保存平台草稿，因此仍是线上写入。正文、图片与目标必须由调用方确定；未知发送结果停止并保留回执，读取并核对已有操作后再决定下一步。
+`publish` / `send` / `comment` / `reply` 等写入必须明确授权、确认与唯一 operation-id。省略 public 仍会保存平台草稿，因此仍是线上写入。正文、图片与目标必须由调用方确定；未知发送结果停止并保留回执，读取并核对已有操作后再决定下一步。`delete-post` 只删除当前账号已发布的帖子或草稿箱中归属已核验的草稿；归属无法核验时拒绝且不回显未知上游消息。
 
 ## 互动与 Corpus
 

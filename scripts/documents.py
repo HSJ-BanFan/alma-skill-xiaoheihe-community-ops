@@ -5,13 +5,62 @@ import html
 import json
 import re
 import time
-from collections import Counter
 from html.parser import HTMLParser
 from functools import lru_cache
 from urllib.parse import urlsplit, parse_qs
 
 from emoji_catalog import Catalog
 from xhh_sdk.exceptions import XhhConfigError
+
+_IMGHEYBOX_HOST = re.compile(r"imgheybox[0-9]*\.max-c\.com\Z")
+_BBS_UPLOAD_PATH = re.compile(
+    r"^(?P<prefix>.*/bbs/.+)/(?P<stem>[0-9a-fA-F]{32})\.(?P<ext>png|jpe?g|gif|webp)$")
+
+
+def _normalized_image_ext(ext):
+    ext = ext.lower()
+    return "jpg" if ext == "jpeg" else ext
+
+
+def canonical_image_url(url):
+    if not isinstance(url, str):
+        return url
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return url
+    if parsed.scheme not in ("http", "https") or not parsed.path:
+        return url
+    host = (parsed.hostname or "").lower()
+    netloc = parsed.netloc.lower()
+    if not host or netloc != host or not _IMGHEYBOX_HOST.fullmatch(host):
+        return url
+    path = parsed.path
+    match = _BBS_UPLOAD_PATH.match(path)
+    if match:
+        path = (f"{match.group('prefix')}/{match.group('stem')}/thumb."
+                f"{_normalized_image_ext(match.group('ext'))}")
+    else:
+        path = re.sub(r"/thumb\.jpe?g\Z", "/thumb.jpg", path, flags=re.I)
+    return "https://imgheybox.max-c.com" + path
+
+
+def _image_identity(url):
+    if not isinstance(url, str):
+        return None
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.path:
+        return None
+    host = (parsed.hostname or "").lower()
+    netloc = parsed.netloc.lower()
+    if not host:
+        return None
+    if _IMGHEYBOX_HOST.fullmatch(host) and netloc == host:
+        return ("cdn", canonical_image_url(url))
+    return ("raw", parsed.scheme, netloc, parsed.path, parsed.query)
 
 
 def identifier(value):
@@ -303,7 +352,6 @@ def document(link, evidence, catalog=None):
     if isinstance(value, str) and value:
         value = [{"type": "html", "text": value}]
     if isinstance(value, list):
-        metadata_tail = False
         tail_shape = (str(link.get("link_tag")) in ("11", "21")
                       and bool(value and isinstance(value[0], dict) and value[0].get("type") == "html"
                                and all(isinstance(node, dict) and node.get("type") == "img"
@@ -316,8 +364,9 @@ def document(link, evidence, catalog=None):
             if kind in ("img", "image"):
                 asset = media(node, position)
                 if asset:
-                    if metadata_tail and inline_images.get(asset["url"], 0):
-                        inline_images[asset["url"]] -= 1
+                    identity = _image_identity(asset["url"])
+                    if tail_shape and identity is not None and inline_images.get(identity, 0):
+                        inline_images[identity] -= 1
                         continue
                     blocks.append({"type": "image", **asset})
                 else:
@@ -354,13 +403,13 @@ def document(link, evidence, catalog=None):
                         asset = media(event, position)
                         if asset:
                             blocks.append({"type": "image", **asset})
-                            inline_images[asset["url"]] = inline_images.get(asset["url"], 0) + 1
+                            identity = _image_identity(asset["url"])
+                            if identity is not None:
+                                inline_images[identity] = inline_images.get(identity, 0) + 1
                         else:
                             gaps.append("image_url_missing")
                     else:
                         blocks.append({**event, "position": position})
-                if position == 0 and tail_shape:
-                    metadata_tail = Counter(item.get("url") for item in value[1:]) == Counter(inline_images)
             else:
                 blocks.append({"type": "unknown", "platform_type": kind, "position": position, "data": node})
                 gaps.append("unsupported_body_block")

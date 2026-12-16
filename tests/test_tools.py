@@ -133,7 +133,9 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(value["data"]["receipt"]["comment_id"], "701")
         self.assertEqual(self.sends()[0][2]["text"], ["这是调用方确定的正文。"])
-        self.assertEqual(self.sends()[0][2].get("imgs", []), [])
+        self.assertEqual((self.sends()[0][2]["root_id"], self.sends()[0][2]["reply_id"],
+                          self.sends()[0][2]["is_cy"]), (["-1"], ["-1"], ["0"]))
+        self.assertNotIn("imgs", self.sends()[0][2])
         self.assertNotIn("fixture-secret-only", json.dumps(value))
         self.assertEqual(value["coverage"]["public_visibility"], "not_checked")
 
@@ -281,7 +283,8 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(value["coverage"]["public_visibility"], "not_checked")
         self.assertEqual(len(self.sends()), 1)
         self.assertEqual(self.sends()[0][:3], ("/bbs/app/comment/create", "POST",
-                         {"link_id": ["501"], "text": ["这是调用方确定的正文。"], "is_cy": ["0"]}))
+                         {"link_id": ["501"], "text": ["这是调用方确定的正文。"], "is_cy": ["0"],
+                          "root_id": ["-1"], "reply_id": ["-1"]}))
 
     def test_upload_rejects_webp_and_bmp_before_allocation(self):
         for name, data in (

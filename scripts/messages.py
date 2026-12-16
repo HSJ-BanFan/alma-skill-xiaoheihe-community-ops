@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import get_args, get_origin, get_type_hints, Union
 
 from emoji_catalog import Catalog, EmojiError
+from documents import canonical_image_url
 from operations import Journal, OperationError, json_text, numeric_id, prepare_write, verify_identity
 from sticker_store import get as get_sticker
 from xhh_sdk.exceptions import XhhConfigError
@@ -118,10 +119,10 @@ def _content_hash(blocks, attachments=()):
             runs.append({"type": kind, "id": block["id"]})
         elif kind in ("image", "img"):
             flush()
-            runs.append({"type": "image", "url": block["url"]})
+            runs.append({"type": "image", "url": canonical_image_url(block.get("url"))})
     flush()
     for url in attachments:
-        runs.append({"type": "image", "url": url})
+        runs.append({"type": "image", "url": canonical_image_url(url)})
     return _hash(runs)
 
 
@@ -380,7 +381,9 @@ def send(client, prepared, data_dir, operation_id, *, confirm=False, public=Fals
                                         "text": result["payload"]["text"]}, {}, catalog)["body"]["blocks"]
             return {"link_id": result["link_id"], "url": result["url"], "draft": result["draft"],
                     "kind": kind, "expected": {**current["expected"],
-                                              "image_urls_sha256": _hash([block["url"] for block in blocks if block["type"] == "img"]),
+                                              "image_urls_sha256": _hash([
+                                                  canonical_image_url(block["url"]) for block in blocks
+                                                  if block["type"] == "img"]),
                                               "content_sha256": _content_hash(expected_blocks)},
                     "prepared_fingerprint": current["fingerprint"], "visibility": "not_checked"}
         return journal.execute(uid, operation_id, "publish", identity, execute, identity_verified=True, context=context)
@@ -402,7 +405,9 @@ def send(client, prepared, data_dir, operation_id, *, confirm=False, public=Fals
             parsed.feed(current["preview"]["text"])
             parsed.flush()
             image_urls = [result["image_url"]] if result.get("image_url") else []
-            return {**result, "kind": kind, "expected": {**current["expected"], "image_urls_sha256": _hash(image_urls),
+            return {**result, "kind": kind, "expected": {
+                    **current["expected"],
+                    "image_urls_sha256": _hash([canonical_image_url(url) for url in image_urls]),
                     "content_sha256": _content_hash(parsed.events, image_urls)}, "prepared_fingerprint": current["fingerprint"]}
         return journal.execute(uid, operation_id, kind, {**identity, **payload}, execute, identity_verified=True, context=context)
 
@@ -470,12 +475,14 @@ def verify(client, operation_id, data_dir, *, pages=3, requests=10, seconds=30):
                 return {**baseline, "status": "mismatch", "reason": "readback_reply_target_mismatch", "coverage": scope}
         blocks, text = observed.get("content", []), observed.get("text") or ""
         images = [asset["url"] for asset in observed.get("media", [])]
-        inline = {block["url"] for block in blocks if block.get("type") == "image"}
-        content_sha256 = _content_hash(blocks, [url for url in images if url not in inline])
+        inline = {canonical_image_url(block["url"]) for block in blocks
+                  if block.get("type") == "image" and block.get("url")}
+        content_sha256 = _content_hash(blocks, [
+            url for url in images if canonical_image_url(url) not in inline])
     emoji_ids = [block["id"] for block in blocks if block.get("type") == "native_emoji"]
     checks = {"text": _text_hash(text) == expected["text_sha256"], "emoji_order": emoji_ids == expected["emoji_ids"]}
     if "image_urls_sha256" in expected:
-        checks["images"] = _hash(images) == expected["image_urls_sha256"]
+        checks["images"] = _hash([canonical_image_url(url) for url in images]) == expected["image_urls_sha256"]
     if "content_sha256" in expected:
         checks["content_order"] = content_sha256 == expected["content_sha256"]
     return {**baseline, "status": "matched" if all(checks.values()) else "mismatch", "checks": checks,
