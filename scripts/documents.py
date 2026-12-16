@@ -15,6 +15,9 @@ from xhh_sdk.exceptions import XhhConfigError
 _IMGHEYBOX_HOST = re.compile(r"imgheybox[0-9]*\.max-c\.com\Z")
 _BBS_UPLOAD_PATH = re.compile(
     r"^(?P<prefix>.*/bbs/.+)/(?P<stem>[0-9a-fA-F]{32})\.(?P<ext>png|jpe?g|gif|webp)$")
+HASH_SCHEME_RAW_V1 = "raw-image-v1"
+HASH_SCHEME_CANONICAL_V2 = "canonical-image-v2"
+HASH_SCHEMES = frozenset({HASH_SCHEME_RAW_V1, HASH_SCHEME_CANONICAL_V2})
 
 
 def _normalized_image_ext(ext):

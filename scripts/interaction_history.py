@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from documents import identifier
+from documents import HASH_SCHEMES, identifier
 from local_files import protect
 from paging import decode_resume, encode_resume
 from xhh_sdk.exceptions import XhhConfigError
@@ -273,6 +273,10 @@ def message_manifest(value):
             if not isinstance(value[key], str) or not SHA256.fullmatch(value[key]):
                 raise XhhConfigError("message manifest digests must be SHA-256")
             result[key] = value[key]
+    if "hash_scheme" in value:
+        if not isinstance(value["hash_scheme"], str) or value["hash_scheme"] not in HASH_SCHEMES:
+            raise XhhConfigError("message manifest hash scheme is unsupported")
+        result["hash_scheme"] = value["hash_scheme"]
     return result
 
 
