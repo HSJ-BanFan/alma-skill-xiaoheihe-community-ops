@@ -16,6 +16,7 @@ FORBIDDEN_PATTERNS = (
     ("stale_repo_name", re.compile(r"alma-meme")),
     ("removed_env_var", re.compile(r"\bXHH_RUN_SCOPE\b")),
     ("removed_java_signer_port", re.compile(r"(?:localhost|127\.0\.0\.1):8899|\b8899\b")),
+    ("removed_app_session_reader", re.compile(r"App\s*会话(?:直接)?读取原生正文")),
     ("stale_task_prohibition", re.compile(
         r"(?:^|[。]\s*)根\s+`?AGENTS\.md`?\s*因常设禁令仍缺失", re.M)),
 )

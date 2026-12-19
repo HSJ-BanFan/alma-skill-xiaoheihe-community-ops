@@ -55,6 +55,22 @@ class SkillDocsTest(unittest.TestCase):
                 "历史任务曾包含常设禁令；当前范围以本次授权为准。\n", encoding="utf-8")
             self.assertTrue(verify_skill_docs.check(root)["ok"])
 
+    def test_removed_app_session_reader_claim_is_forbidden(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "SKILL.md").write_text(
+                "---\nname: fixture\ndescription: fixture skill\n---\n"
+                "Web 会话直接读取网站正文，App 会话读取原生正文。\n", encoding="utf-8")
+            report = verify_skill_docs.check(root)
+            self.assertFalse(report["ok"])
+            self.assertIn("removed_app_session_reader",
+                          {item["rule"] for item in report["forbidden_matches"]})
+            (root / "SKILL.md").write_text(
+                "---\nname: fixture\ndescription: fixture skill\n---\n"
+                "旧 App 会话字段被忽略，正文由 Web 或公开 HTML reader 提供。\n",
+                encoding="utf-8")
+            self.assertTrue(verify_skill_docs.check(root)["ok"])
+
     def test_deleting_a_referenced_file_breaks_the_check(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
