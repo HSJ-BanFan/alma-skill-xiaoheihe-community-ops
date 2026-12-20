@@ -35,7 +35,7 @@ xhh --data-dir <local-dir> compose <typed-spec.json> --dry-run --out <prepared.j
 
 `creator-stats` 读取当前 Web 账号的创作者指标，口径见 [创作者数据分析](docs/CREATOR_ANALYTICS.md)。`quick-reply`、`quick-comment` 和 `quick-draft` 提供内联表情与稳定操作 ID；五种账号读取默认返回精简视图，可用 `--raw` 查看未投影响应。省略选择器时自动选择当前目录唯一可加载的 Web 账号，零账号时支持公开读取；详情见 [Agent 快捷操作](references/agent-dx.md)。
 
-离线验证：
+离线验证，以下四项均由 CI 的跨平台测试矩阵执行：
 
 ```console
 python -I -B -X utf8 -m unittest discover -s tests -v
